@@ -15,6 +15,22 @@ public class TesseractLanguageManager
     public TesseractLanguageManager(string basePath)
     {
         TessdataBasePath = GetTessdataBasePath(basePath);
+        if (PageComparison.HasEnglish)
+        {
+            foreach (var mode in new[] { "fast", "best" })
+            {
+                var path = Path.Combine(TessdataBasePath, mode, "eng.traineddata");
+                var bundled = Path.Combine(PageComparison.Root, "runtime", mode == "fast" ? "eng.traineddata" : "eng.best");
+                if (File.Exists(path) || !File.Exists(bundled)) continue;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.Copy(bundled, path);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
         LanguageComponents = _languageData.Data.Select(x =>
             new MultiFileExternalComponent($"ocr-{x.Code}", TessdataBasePath,
                 new[] { $"best/{x.Code}.traineddata", $"fast/{x.Code}.traineddata" },

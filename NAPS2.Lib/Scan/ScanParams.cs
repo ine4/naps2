@@ -9,6 +9,10 @@ namespace NAPS2.Scan;
 /// </summary>
 public class ScanParams
 {
+    internal bool SkipProfileCleanup { get; set; }
+
+    internal Func<ProcessedImage, ProcessedImage>? ReviewPage { get; set; }
+
     public bool DetectPatchT { get; set; }
 
     public bool Modal { get; set; } = true;

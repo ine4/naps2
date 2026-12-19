@@ -10,6 +10,7 @@ using NAPS2.EtoForms.Notifications;
 using NAPS2.EtoForms.Widgets;
 using NAPS2.EtoForms.WinForms;
 using NAPS2.Scan;
+using NAPS2.Pdf;
 using NAPS2.WinForms;
 using WF = System.Windows.Forms;
 
@@ -25,6 +26,7 @@ public class WinFormsDesktopForm : DesktopForm
     private WF.ToolStripContainer _container = null!;
 
     public WinFormsDesktopForm(
+        ScanningContext context,
         Naps2Config config,
         DesktopKeyboardShortcuts keyboardShortcuts,
         NotificationManager notificationManager,
@@ -50,14 +52,267 @@ public class WinFormsDesktopForm : DesktopForm
             imageListViewBehavior, desktopFormProvider, desktopSubFormController, commands, sidebar, iconProvider,
             editWithController, previewPane)
     {
+        _context = context;
         _form = this.ToNative();
         _form.FormClosing += OnFormClosing;
+        if (PageComparison.HasEnglish)
+        {
+            PrepareAutoSave = source =>
+            {
+                try
+                {
+                    var result = PageComparison.Create(context, source);
+                    result.UseProcessed = true;
+                    return result;
+                }
+                catch (Exception)
+                {
+                    // Keep the acquired page available even if cleanup fails.
+                    return null;
+                }
+            };
+            ReviewExisting = OpenReview;
+            imageList.ImagesUpdated += (_, _) => Invoker.Current.InvokeDispatch(() =>
+            {
+                if (_form.IsDisposed) return;
+                if (_zip != null) _zip.Enabled = !_savingZip && imageList.Images.Count > 0;
+                foreach (var page in imageList.Images)
+                {
+                    if (page.Comparison == null && page.Processing == null && !page.IsDisposed)
+                        QueuePage(context, page, !config.Get(c => c.SkipScanCleanup), true);
+                }
+            });
+            NativeListView.DrawItem += DrawProgress;
+            _animation.Tick += (_, _) =>
+            {
+                if (!ImageList.Images.Any(p => p.IsProcessing)) _animation.Stop();
+                NativeListView.Invalidate();
+            };
+            _form.Disposed += (_, _) => _animation.Dispose();
+        }
 
         // TODO: Remove this if https://github.com/picoe/Eto/issues/2601 is fixed
         NativeListView.KeyDown += (_, e) => OnKeyDown(new KeyEventArgs(e.KeyData.ToEto(), KeyEventType.KeyDown));
 
         Load += (_, _) => colorScheme.ColorSchemeChanged += ColorSchemeChanged;
         UnLoad += (_, _) => colorScheme.ColorSchemeChanged -= ColorSchemeChanged;
+    }
+
+    private readonly WF.Timer _animation = new() { Interval = 75 };
+    private readonly System.Threading.SemaphoreSlim _workers = new(2);
+    private ScanReviewOverlay? _review;
+    protected override bool ReviewOpen => _review != null;
+
+    private void QueuePage(ScanningContext context, UiImage page, bool cleanup, bool apply)
+    {
+        page.Processing = ProcessPage();
+        _animation.Start();
+        Commands.UpdateState();
+
+        async Task ProcessPage()
+        {
+            using var source = page.GetClonedImage();
+            await _workers.WaitAsync();
+            try
+            {
+                if (page.IsDisposed) return;
+                if (!cleanup)
+                {
+                    page.OriginalText = await Task.Run(() => PageComparison.ReadOriginal(source));
+                    return;
+                }
+                var pair = await Task.Run(() => PageComparison.Create(context, source));
+                if (page.IsDisposed || _form.IsDisposed)
+                {
+                    pair.Dispose();
+                    return;
+                }
+                page.Comparison = pair;
+                using var current = page.GetClonedImage();
+                if (apply && !page.KeepOriginal && current.Equals(source))
+                {
+                    pair.UseProcessed = true;
+                    page.ReplaceInternalImage(pair.Processed.Clone());
+                }
+            }
+            catch (Exception ex)
+            {
+                page.ProcessingError = ex.Message;
+                if (page.OriginalText == null && !page.IsDisposed)
+                {
+                    try { page.OriginalText = await Task.Run(() => PageComparison.ReadOriginal(source)); }
+                    catch (Exception error) { page.ProcessingError = error.Message; }
+                }
+            }
+            finally
+            {
+                _workers.Release();
+                if (!_form.IsDisposed) _form.BeginInvoke(() =>
+                {
+                    Commands.UpdateState();
+                    NativeListView.Invalidate();
+                });
+            }
+        }
+    }
+
+    private void DrawProgress(object? sender, WF.DrawListViewItemEventArgs e)
+    {
+        if (e.Item.Tag is not UiImage page || (!page.IsProcessing && page.ProcessingError == null)) return;
+        int size = (int)(38 * NativeListView.DeviceDpi / 96f);
+        var rect = new Rectangle(e.Bounds.Right - size - 8, e.Bounds.Top + 8, size, size);
+        var g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var brush = new SolidBrush(Color.FromArgb(28, 39, 53));
+        g.FillEllipse(brush, rect);
+        using var pen = new Pen(page.IsProcessing ? Color.DeepSkyBlue : Color.Orange, size / 12f);
+        g.DrawArc(pen, rect, (Environment.TickCount64 / 3) % 360, page.IsProcessing ? 270 : 360);
+        WF.TextRenderer.DrawText(g, page.IsProcessing ? (e.ItemIndex + 1).ToString() : "!",
+            NativeListView.Font, rect, Color.White, WF.TextFormatFlags.HorizontalCenter | WF.TextFormatFlags.VerticalCenter);
+    }
+
+    private readonly ScanningContext _context;
+    private WF.ToolStripSplitButton? _zip;
+    private bool _savingZip;
+
+    private async Task PreparePage(UiImage item)
+    {
+        if (item.Processing != null) await item.Processing;
+        if (!item.IsDisposed && item.Comparison == null && item.ProcessingError == null)
+        {
+            QueuePage(_context, item, true, false);
+            await item.Processing!;
+        }
+    }
+
+    private async void SaveZip(bool images)
+    {
+        var pages = ImageList.Images;
+        if (_savingZip || pages.Count == 0) return;
+        using var dialog = new WF.SaveFileDialog
+        {
+            Filter = "ZIP archive (*.zip)|*.zip", DefaultExt = "zip",
+            FileName = $"Scan_{DateTime.Now:yyyyMMdd}.zip"
+        };
+        if (dialog.ShowDialog(_form) != WF.DialogResult.OK) return;
+        _savingZip = true;
+        _zip!.Enabled = false;
+        var originals = new List<ProcessedImage>();
+        var processedPages = new List<ProcessedImage>();
+        var temporary = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var archive = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                for (var i = 0; i < pages.Count; i++)
+                {
+                    _zip.Text = $"{i+1} / {pages.Count}";
+                    var page = pages[i];
+                    await PreparePage(page);
+                    if (page.IsDisposed || page.Comparison is not { } pair)
+                        throw new IOException($"Could not process page {i+1}. " + page.ProcessingError);
+                    if (pair.Text.Error != null) throw new IOException(pair.Text.Error);
+                    originals.Add(pair.Original.Clone());
+                    processedPages.Add(pair.Processed.Clone());
+                    var name = $"page-{i+1:D4}";
+                    await Task.Run(() =>
+                    {
+                        if (images)
+                        {
+                            WritePng("original", originals[i]);
+                            WritePng("processed", processedPages[i]);
+                        }
+                        using var writer = new StreamWriter(archive.CreateEntry($"markdown/{name}.md").Open());
+                        writer.Write(pair.Text.Markdown);
+
+                        void WritePng(string directory, ProcessedImage source)
+                        {
+                            using var rendered = source.Render();
+                            using var png = rendered.SaveToMemoryStream(ImageFileFormat.Png);
+                            using var entry = archive.CreateEntry($"{directory}/{name}.png",
+                                System.IO.Compression.CompressionLevel.NoCompression).Open();
+                            png.WriteTo(entry);
+                        }
+                    });
+                }
+                if (!images)
+                {
+                    var exporter = new PdfExporter(_context);
+                    await WritePdf("original.pdf", originals);
+                    await WritePdf("processed.pdf", processedPages);
+
+                    async Task WritePdf(string name, List<ProcessedImage> sources)
+                    {
+                        _zip.Text = name;
+                        using var pdf = new MemoryStream();
+                        if (!await exporter.Export(pdf, sources, ocrParams: Config.DefaultOcrParams()))
+                            throw new IOException($"Could not create {name}");
+                        using var entry = archive.CreateEntry(name, System.IO.Compression.CompressionLevel.NoCompression).Open();
+                        pdf.Position = 0;
+                        await pdf.CopyToAsync(entry);
+                    }
+                }
+            }
+            File.Move(temporary, dialog.FileName, true);
+        }
+        catch (Exception error)
+        {
+            WF.MessageBox.Show(_form, error.Message, "Could not save ZIP");
+        }
+        finally
+        {
+            foreach (var image in originals) image.Dispose();
+            foreach (var image in processedPages) image.Dispose();
+            try { File.Delete(temporary); } catch (IOException) { }
+            _savingZip = false;
+            _zip.Text = "Save ZIP";
+            _zip.Enabled = ImageList.Images.Count > 0;
+        }
+    }
+
+    private void OpenReview(UiImage page)
+    {
+        if (_review != null) return;
+        _review = new ScanReviewOverlay(ImageList, PreparePage, (item, processed) =>
+        {
+            if (item.Comparison is not { } pair)
+            {
+                item.KeepOriginal = !processed;
+                return;
+            }
+            if (pair.UseProcessed == processed) return;
+            using var source = item.GetClonedImage();
+            var change = new VersionChange(item, pair, pair.UseProcessed, source.TransformState, source.Metadata);
+            ImageList.PushUndoElement(change);
+            change.ApplyRedo();
+            Commands.UpdateState();
+        });
+        _review.Disposed += (_, _) =>
+        {
+            _review = null;
+            if (!_form.IsDisposed) NativeListView.Focus();
+        };
+        _review.Open(_form, _container, page);
+    }
+
+    private sealed class VersionChange(UiImage page, PageComparison pair, bool before,
+        TransformState transforms, ImageMetadata metadata) : IUndoElement
+    {
+        public void ApplyUndo()
+        {
+            if (page.IsDisposed) return;
+            pair.UseProcessed = before;
+            var previous = before ? pair.Processed : pair.Original;
+            page.ReplaceInternalImage(previous.WithTransformState(transforms).WithMetadata(metadata, true));
+        }
+
+        public void ApplyRedo()
+        {
+            if (page.IsDisposed) return;
+            pair.UseProcessed = !before;
+            page.ReplaceInternalImage((before ? pair.Original : pair.Processed).Clone());
+        }
     }
 
     private void ColorSchemeChanged(object? sender, EventArgs e)
@@ -83,6 +338,7 @@ public class WinFormsDesktopForm : DesktopForm
 
     private void OnFormClosing(object? sender, WF.FormClosingEventArgs e)
     {
+        if (_savingZip) { e.Cancel = true; return; }
         if (!_desktopController.PrepareForClosing(e.CloseReason == WF.CloseReason.UserClosing))
         {
             e.Cancel = true;
@@ -136,7 +392,45 @@ public class WinFormsDesktopForm : DesktopForm
         }
         _mainToolStrip.SuspendLayout();
         base.CreateToolbarsAndMenus();
+        if (PageComparison.HasEnglish)
+        {
+            _zip = new WF.ToolStripSplitButton
+            {
+                Text = "Save ZIP", Enabled = ImageList.Images.Count > 0,
+                TextImageRelation = WF.TextImageRelation.ImageAboveText
+            };
+            _zip.ButtonClick += (_, _) => SaveZip(false);
+            var imageZip = new WF.ToolStripMenuItem("Save ZIP as images");
+            imageZip.Click += (_, _) => SaveZip(true);
+            _zip.DropDownItems.Add(imageZip);
+            EtoPlatform.Current.AttachDpiDependency(this, scale =>
+            {
+                _zip.DropDownButtonWidth = (int) (scale * 15);
+                _zip.Image?.Dispose();
+                _zip.Image = ZipIcon((int) (32 * scale));
+                imageZip.Image = _iconProvider.GetIcon("pictures", IconScenario.Menu, scale).ToSD();
+            });
+            _mainToolStrip.Items.Insert(Math.Min(3, _mainToolStrip.Items.Count), _zip);
+        }
         _mainToolStrip.ResumeLayout();
+    }
+
+    private static Bitmap ZipIcon(int size)
+    {
+        var icon = new Bitmap(size, size);
+        using var g = Graphics.FromImage(icon);
+        g.ScaleTransform(size / 32f, size / 32f);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.FillPolygon(Brushes.WhiteSmoke, new Point[] { new(4, 1), new(23, 1), new(29, 7), new(29, 30), new(4, 30) });
+        g.FillPolygon(Brushes.Silver, new Point[] { new(23, 1), new(23, 7), new(29, 7) });
+        for (int i = 0; i < 6; i++)
+            g.FillRectangle(Brushes.SlateGray, 13 + i % 2 * 3, 1 + i * 2, 4, 2);
+        g.DrawRectangle(Pens.DarkSlateGray, 14, 13, 5, 4);
+        g.FillRectangle(Brushes.RoyalBlue, 4, 19, 25, 11);
+        using var font = new Font("Segoe UI", 9, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString("ZIP", font, Brushes.White, new RectangleF(4, 18, 25, 12), format);
+        return icon;
     }
 
     protected override void RecreateToolbarsAndMenus()
@@ -162,7 +456,8 @@ public class WinFormsDesktopForm : DesktopForm
         EtoPlatform.Current.AttachDpiDependency(this,
             scale => _profilesToolStrip.ImageScalingSize = new Size((int) (16 * scale), (int) (16 * scale)));
 
-        var contextMenu = (WF.ContextMenuStrip) C.ContextMenu(this, GetToolbarContextMenuProvider()).ControlObject;
+        var contextMenu = PageComparison.HasEnglish ? null :
+            (WF.ContextMenuStrip) C.ContextMenu(this, GetToolbarContextMenuProvider()).ControlObject;
         _mainToolStrip.ContextMenuStrip = contextMenu;
         _profilesToolStrip.ContextMenuStrip = contextMenu;
         foreach (var panel in _container.Controls.OfType<WF.ToolStripPanel>())
@@ -329,7 +624,16 @@ public class WinFormsDesktopForm : DesktopForm
         EtoPlatform.Current.AttachDpiDependency(this, scale => item.DropDownButtonWidth = (int) (scale * 15));
         ApplyCommand(item, command);
         _mainToolStrip.Items.Add(item);
-        menu.Handle(subItems => SetUpMenu(item, subItems));
+        if (PageComparison.HasEnglish && menuType == DesktopToolbarMenuType.SavePdf)
+        {
+            item.Text = "Save PDF";
+            var images = new WF.ToolStripMenuItem("Save as images");
+            images.Click += (_, _) => Commands.SaveAllImages.Execute();
+            EtoPlatform.Current.AttachIconDependency(this,
+                scale => images.Image = _iconProvider.GetIcon("pictures", IconScenario.Menu, scale).ToSD());
+            item.DropDownItems.Add(images);
+        }
+        else menu.Handle(subItems => SetUpMenu(item, subItems));
         _menuButtons[menuType] = item;
     }
 

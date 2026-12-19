@@ -56,8 +56,8 @@ public static class InternalDefaults
             SingleInstance = false,
             ComponentsPath = "",
             OcrTimeoutInSeconds = 10 * 60, // 10 minutes
-            EnableOcr = false,
-            OcrLanguageCode = "",
+            EnableOcr = PageComparison.HasEnglish,
+            OcrLanguageCode = PageComparison.HasEnglish ? "eng" : "",
             LastOcrMultiLangCode = "",
             OcrMode = LocalizedOcrMode.Fast,
             OcrPreProcessing = false,

@@ -7,6 +7,9 @@ public static class ConfigExtensions
 {
     public static OcrParams DefaultOcrParams(this Naps2Config config)
     {
+        if (PageComparison.HasEnglish &&
+            (!config.Get(c => c.EnableOcr) || string.IsNullOrWhiteSpace(config.Get(c => c.OcrLanguageCode))))
+            return new OcrParams("eng", OcrMode.Fast, config.Get(c => c.OcrTimeoutInSeconds));
         if (!config.Get(c => c.EnableOcr))
         {
             return OcrParams.Empty;

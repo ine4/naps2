@@ -22,6 +22,22 @@ public class WhiteBlackPointOpTests : ContextualTests
     }
 
     [Fact]
+    public void PreserveStrokesKeepsGrayEdgesAndWhitePaper()
+    {
+        using var image = CreatePage(ImagePixelFormat.RGB24, (245, 245, 245), (95, 95, 95));
+        var pre = new WhiteBlackPointPreOp(CorrectionMode.Document);
+        pre.Perform(image);
+        var op = new WhiteBlackPointOp(pre, preserveStrokes: true);
+        var curves = op.DocumentCurves!;
+        Assert.InRange((int)curves[95], 65, 95);
+        Assert.True(curves[128] >= 128);
+        for (int i = 1; i < 256; i++)
+            Assert.True(curves[i] >= curves[i - 1]);
+        op.Perform(image);
+        Assert.Equal(WHITE, GetPixel(image, 0, 0));
+    }
+
+    [Fact]
     public void SlightlyTintedPaper()
     {
         // Within MAX_PAPER_TINT, so it's flattened to white like neutral paper

@@ -1,36 +1,50 @@
-# NAPS2 - Not Another PDF Scanner
+# ScannerApp
 
-<p align="center">
-<img src="https://www.naps2.com/images/naps2-desktop-win.png?1" width="400" alt="NAPS2 on Windows" /> <img src="https://www.naps2.com/images/naps2-desktop-mac.png?1" width="400" alt="NAPS2 on Mac" /> <img src="https://www.naps2.com/images/naps2-desktop-linux.png?1" width="400" alt="NAPS2 on Linux" />
-  <br/>
-  <i>NAPS2 on Windows, Mac, and Linux</i>
-</p>
+**Scan paper or open a PDF, compare the original with a cleaned page, and save searchable PDFs or Markdown.** ScannerApp is a Windows x64 fork of [NAPS2](https://github.com/cyanfish/naps2) with a simplified desktop workflow and a headless command-line tool. English OCR and image processing run locally.
 
-NAPS2 is a document scanning application with a focus on simplicity and ease of use. Scan your documents from WIA, TWAIN, SANE, and ESCL scanners, organize the pages as you like, and save them as PDF, TIFF, JPEG, or PNG. Optical character recognition (OCR) is available using [Tesseract](https://github.com/tesseract-ocr/tesseract).
+[**Download the Windows x64 installer**](https://github.com/ine4/naps2/releases/latest/download/ScannerApp-Setup-x64.exe) · [Release notes and SHA-256](https://github.com/ine4/naps2/releases/latest) · [CLI guide](SmartScan/CLI.md) · [Build from source](SmartScan/README.md)
 
-System requirements:
-- Windows 7+ (x64, x86)
-- macOS 10.15+ (x64, arm64)
-- Linux (x64, arm64) (GTK 3.20+, glibc 2.27+, libsane)
+## Install
 
-Visit the NAPS2 home page at [www.naps2.com](http://www.naps2.com).
+Run `ScannerApp-Setup-x64.exe` from the latest release. The installer includes the desktop app, the `smartscan` command, the .NET and Python runtimes, and the OCR and document models. No separate development tools or cloud account are required.
 
-Other links:
-- [Downloads](https://www.naps2.com/download)
-- [Documentation](https://www.naps2.com/support)
-- [Translations](https://translate.naps2.com/)
-- [File a Ticket](https://sourceforge.net/p/naps2/tickets/)
-- [Donate](https://www.naps2.com/donate?src=readme)
+* Use 64-bit Windows 10 (2004 or later) or Windows 11. Install a compatible scanner driver for hardware scanning. You can process existing documents without a scanner.
+* Setup installs for the current user, adds a Start menu shortcut and registers **Open with** for PDFs and common image formats. Leave the PATH option enabled to use the CLI in a new terminal.
+* The installer is unsigned. Check the download against `SHA256SUMS.txt` in the same release with `Get-FileHash .\ScannerApp-Setup-x64.exe -Algorithm SHA256`.
+* Close the desktop app and any workers before updating. Uninstall through **Settings → Apps → Installed apps**. ScannerApp shares NAPS2 profile storage, so keep a backup of existing NAPS2 settings if you use both.
 
-## NAPS2.Sdk (for developers)
+## Scan and review
 
-[![NuGet](https://img.shields.io/nuget/v/NAPS2.Sdk)](https://www.nuget.org/packages/NAPS2.Sdk/)
+1. Select your scanner and paper settings. Leave **Pre-process** on for automatic cleanup or turn it off to keep the original. OCR runs either way.
+2. Click **Scan**, or right-click an existing PDF or image and choose **Open with → ScannerApp**. Numbered progress rings show which pages are processing.
+3. Double-click a thumbnail to compare the aligned original and processed page. Scroll to zoom, drag to pan both views, and click the version you want. Reopen a page to change the selection.
+4. Copy Markdown from the review panel or use **Save PDF** or **Save ZIP**. Each save button has a dropdown for image output.
 
-[NAPS2.Sdk](https://github.com/cyanfish/naps2/tree/master/NAPS2.Sdk) is a fully-featured scanning library, supporting WIA, TWAIN, SANE, and ESCL scanners on Windows, Mac, and Linux.
-[Read more.](https://github.com/cyanfish/naps2/tree/master/NAPS2.Sdk)
+| Output | What you get |
+| --- | --- |
+| PDF | Searchable document using the selected version of each page |
+| ZIP | Original and processed PDFs plus one Markdown file per page |
+| ZIP as images | Numbered original and processed PNGs plus Markdown |
+| Markdown | Recognized text and reconstructed tables with aligned columns |
 
-## Build Instructions
-Looking to contribute to NAPS2 or NAPS2.Sdk? Have a look at the [Github wiki](https://github.com/cyanfish/naps2/wiki/1.-Building-&-Development-Environment) for build instructions and more.
+See an [example Markdown table](SmartScan/table-example.md). Check important numbers and reading order against the scan, especially for faint text, handwriting or merged cells.
+
+## Run without a window
+
+```powershell
+smartscan devices
+smartscan process "invoice.pdf" -o "invoice.md"
+smartscan process "receipt.jpg" -o "receipt.pdf"
+smartscan scan --device "Your WIA scanner name" -o "review.zip"
+```
+
+Use `smartscan process input.pdf` to print Markdown. Add `--json` for automation, or start `smartscan worker` to process repeated requests with the models loaded. See the [CLI guide](SmartScan/CLI.md) for scanner settings, batch processing, exit codes and the worker protocol.
+
+## What changed from upstream
+
+This fork adds local orientation detection, perspective correction, selective book flattening, shadow reduction and gentle text contrast. It keeps the scanner bed in frame. The desktop comparison and CLI share Rust image processing and Markdown reconstruction. ONNX Runtime uses DirectML for supported models with CPU fallback. Tesseract handles English OCR.
+
+This is an independent Windows build. For the original cross-platform application, SDK and upstream documentation, visit [NAPS2](https://www.naps2.com/). The [developer guide](SmartScan/README.md) covers dependencies, tests and packaging.
 
 ## License
 
@@ -40,3 +54,5 @@ NAPS2 is licensed under the GNU GPL 2.0 (or later). Some projects have additiona
 - NAPS2.Internals - GNU LGPL 2.1 (or later)
 - NAPS2.Sdk - GNU LGPL 2.1 (or later)
 - NAPS2.Sdk.Samples - MIT
+
+Additional processing dependencies and model credits are listed in [ScannerApp notices](SmartScan/NOTICE.md) and [third-party notices](THIRD_PARTY).

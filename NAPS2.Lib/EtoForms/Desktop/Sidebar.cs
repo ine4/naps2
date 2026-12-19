@@ -150,6 +150,11 @@ public class Sidebar
 
         UpdateUiForProfile();
 
+        var minimal = EtoPlatform.Current.IsWinForms && PageComparison.HasEnglish;
+        var cleanup = new DropDownWidget<string> { Items = ["On", "Off"] };
+        cleanup.SelectedItem = _config.Get(c => c.SkipScanCleanup) ? "Off" : "On";
+        cleanup.SelectedItemChanged += (_, _) => _config.User.Set(c => c.SkipScanCleanup, cleanup.SelectedItem == "Off");
+
         int? profileButtonHeight = EtoPlatform.Current.IsMac ? 20 : null;
         var view = L.Column(
             C.Filler().NaturalWidth(100),
@@ -157,16 +162,18 @@ public class Sidebar
                 C.Button(NewProfileCommand, ButtonImagePosition.Left).Height(30).AlignCenter()
             ).Visible(_onboardingVis),
             L.Column(
-                L.Row(
-                    C.Label(UiStrings.ProfileLabel).AlignTrailing(),
-                    C.Filler(),
-                    C.Button(EditProfileCommand, ButtonImagePosition.Overlay, ButtonFlags.Compact)
-                        .Height(profileButtonHeight).Width(EtoPlatform.Current.CompactIconButtonSize),
-                    C.Button(NewProfileCommand, ButtonImagePosition.Overlay, ButtonFlags.Compact)
-                        .Height(profileButtonHeight).Width(EtoPlatform.Current.CompactIconButtonSize)
-                ),
-                _profile.AsControl(),
-                C.Spacer(),
+                L.Column(
+                    L.Row(
+                        C.Label(UiStrings.ProfileLabel).AlignTrailing(),
+                        C.Filler(),
+                        C.Button(EditProfileCommand, ButtonImagePosition.Overlay, ButtonFlags.Compact)
+                            .Height(profileButtonHeight).Width(EtoPlatform.Current.CompactIconButtonSize),
+                        C.Button(NewProfileCommand, ButtonImagePosition.Overlay, ButtonFlags.Compact)
+                            .Height(profileButtonHeight).Width(EtoPlatform.Current.CompactIconButtonSize)
+                    ),
+                    _profile.AsControl(),
+                    C.Spacer()
+                ).Visible(new LayoutVisibility(!minimal || _profileManager.Profiles.Count > 1)),
                 _deviceSelectorWidget,
                 L.Column(
                     C.Spacer(),
@@ -180,6 +187,7 @@ public class Sidebar
                     _bitDepth
                 ).Visible(_predefinedVis),
                 C.Spacer(),
+                L.Column(C.Label("Pre-process"), cleanup.AsControl(), C.Spacer()).Visible(new LayoutVisibility(minimal)),
                 C.Button(ScanCommand, ButtonImagePosition.Left).AlignCenter().Height(30)
             ).Visible(!_onboardingVis),
             C.Filler()

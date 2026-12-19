@@ -156,7 +156,10 @@ public abstract class DesktopForm : EtoFormBase
 
     public PreviewPane PreviewPane => _previewPane;
 
-    private bool HandleKeyDown(Keys keys) => _previewPane.HandleKeyDown(keys) || _keyboardShortcuts.Perform(keys);
+    protected virtual bool ReviewOpen => false;
+
+    private bool HandleKeyDown(Keys keys) =>
+        !ReviewOpen && (_previewPane.HandleKeyDown(keys) || _keyboardShortcuts.Perform(keys));
 
     protected bool SidebarHidden => Config.Get(c => c.HideSidebar);
 
@@ -182,6 +185,12 @@ public abstract class DesktopForm : EtoFormBase
         }
         if (ImageList.Selection.Any())
         {
+            if (ReviewExisting != null && ImageList.Selection.FirstOrDefault() is { } page)
+            {
+                var compare = new ButtonMenuItem { Text = "Compare original and processed…" };
+                compare.Click += (_, _) => ReviewExisting(page);
+                _contextMenu.Items.Add(compare);
+            }
             // TODO: Is this memory leaking (because of event handlers) when commands are converted to menuitems?
             _contextMenu.Items.AddRange(
             [
@@ -427,6 +436,8 @@ public abstract class DesktopForm : EtoFormBase
 
         bool ShowButton(ToolbarButtons button)
         {
+            if (EtoPlatform.Current.IsWinForms && PageComparison.HasEnglish &&
+                button is not (ToolbarButtons.Scan or ToolbarButtons.SavePdf or ToolbarButtons.Print)) return false;
             if (!ToolbarConfig.IsToolbarButtonShown(button)) return false;
             if (separatorPending && hasButtons)
             {
@@ -636,7 +647,16 @@ public abstract class DesktopForm : EtoFormBase
     {
     }
 
-    private void ListViewItemClicked(object? sender, EventArgs e) => _desktopSubFormController.ShowPreview();
+    public Func<ProcessedImage, PageComparison?>? PrepareAutoSave { get; protected set; }
+    protected Action<UiImage>? ReviewExisting { get; set; }
+
+    private void ListViewItemClicked(object? sender, EventArgs e)
+    {
+        if (ReviewExisting != null && ImageList.Selection.FirstOrDefault() is { } page)
+            ReviewExisting(page);
+        else
+            _desktopSubFormController.ShowPreview();
+    }
 
     private void ListViewSelectionChanged(object? sender, EventArgs e)
     {

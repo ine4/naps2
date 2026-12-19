@@ -30,10 +30,10 @@ internal static class Deskewer
 
     public static RotationTransform GetDeskewTransform(IMemoryImage image) => new RotationTransform(-GetSkewAngle(image));
         
-    public static double GetSkewAngle(IMemoryImage image)
-    {
-        using var pixelReader = new BitPixelReader(image);
+    internal delegate bool ScoreProvider(IMemoryImage image, int margin, SinCos[] angles, int[,] scores);
 
+    public static double GetSkewAngle(IMemoryImage image, ScoreProvider? provider = null)
+    {
         int h = image.Height;
         int w = image.Width;
         // Ignore a bit of the top/bottom so that artifacts from the edge
@@ -48,20 +48,21 @@ internal static class Deskewer
         int dCount = 2 * (w + h);
         int[,] scores = new int[dCount, ANGLE_STEPS];
 
-        // TODO: This should be a good candidate for OpenCL optimization.
-        // TODO: If you parallelize over the angle, you're operating over
-        // TODO: the same input data with the same branches.
-        for (int y = 1 + yOffset; y <= h - 2 - yOffset; y++)
+        if (provider == null || !provider(image, yOffset, sinCos, scores))
         {
-            for (int x = 1; x <= w - 2; x++)
+            using var pixelReader = new BitPixelReader(image);
+            for (int y = 1 + yOffset; y <= h - 2 - yOffset; y++)
             {
-                if (pixelReader[y, x] && !pixelReader[y + 1, x])
+                for (int x = 1; x <= w - 2; x++)
                 {
-                    for (int i = 0; i < ANGLE_STEPS; i++)
+                    if (pixelReader[y, x] && !pixelReader[y + 1, x])
                     {
-                        var sc = sinCos[i];
-                        int d = (int)(y * sc.cos - x * sc.sin + w);
-                        scores[d, i]++;
+                        for (int i = 0; i < ANGLE_STEPS; i++)
+                        {
+                            var sc = sinCos[i];
+                            int d = (int)(y * sc.cos - x * sc.sin + w);
+                            scores[d, i]++;
+                        }
                     }
                 }
             }
@@ -145,7 +146,7 @@ internal static class Deskewer
         return sinCos;
     }
 
-    private struct SinCos
+    internal struct SinCos
     {
         public float sin;
         public float cos;

@@ -50,7 +50,12 @@ internal class WhiteBlackPointOp : UnaryBitwiseImageOp
     private readonly byte[]? _bTable;
     private readonly int[]? _chromaScales;
 
-    public WhiteBlackPointOp(WhiteBlackPointPreOp preOp)
+    internal byte[]? DocumentCurves => _valid && _mode == CorrectionMode.Document
+        ? [.. _bTable!, .. _gTable!, .. _rTable!, .. (_lumTable ?? new byte[256])]
+        : null;
+    internal int[]? ChromaScales => _chromaScales;
+
+    public WhiteBlackPointOp(WhiteBlackPointPreOp preOp, bool preserveStrokes = false)
     {
         _mode = preOp.Mode;
 
@@ -100,6 +105,17 @@ internal class WhiteBlackPointOp : UnaryBitwiseImageOp
             {
                 // Flatten everything at or above the white point to pure white
                 var table = BuildColorChannelLookupTable(_blackPoint, _whitePoint, 255);
+                if (preserveStrokes)
+                {
+                    // The ink peak can include antialiased edges. Clipping that whole
+                    // peak to black fills small letter openings and joins underlines.
+                    // Bound the stretch with a smooth curve anchored at half intensity.
+                    for (int i = 0; i < table.Length; i++)
+                    {
+                        int floor = i + (i - 128) * Math.Min(i, 255 - i) / 192;
+                        table[i] = (byte)Math.Max(table[i], floor);
+                    }
+                }
                 _rTable = _gTable = _bTable = _lumTable = table;
                 _chromaScales = BuildChromaScales(table);
             }

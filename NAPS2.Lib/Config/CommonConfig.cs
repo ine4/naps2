@@ -244,6 +244,9 @@ public class CommonConfig
     public bool DisableScannerSharing { get; set; }
 
     [User]
+    public bool SkipScanCleanup { get; set; }
+
+    [User]
     public bool SidebarVisible { get; set; }
 
     [User]
