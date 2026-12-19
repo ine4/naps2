@@ -153,7 +153,15 @@ public class Sidebar
         var minimal = EtoPlatform.Current.IsWinForms && PageComparison.HasEnglish;
         var cleanup = new DropDownWidget<string> { Items = ["On", "Off"] };
         cleanup.SelectedItem = _config.Get(c => c.SkipScanCleanup) ? "Off" : "On";
-        cleanup.SelectedItemChanged += (_, _) => _config.User.Set(c => c.SkipScanCleanup, cleanup.SelectedItem == "Off");
+        var crop = C.CheckBox("Auto crop");
+        crop.Checked = _config.Get(c => c.AutoCropReview);
+        crop.Enabled = cleanup.SelectedItem == "On";
+        crop.CheckedChanged += (_, _) => _config.User.Set(c => c.AutoCropReview, crop.Checked == true);
+        cleanup.SelectedItemChanged += (_, _) =>
+        {
+            crop.Enabled = cleanup.SelectedItem == "On";
+            _config.User.Set(c => c.SkipScanCleanup, cleanup.SelectedItem == "Off");
+        };
 
         int? profileButtonHeight = EtoPlatform.Current.IsMac ? 20 : null;
         var view = L.Column(
@@ -187,7 +195,7 @@ public class Sidebar
                     _bitDepth
                 ).Visible(_predefinedVis),
                 C.Spacer(),
-                L.Column(C.Label("Pre-process"), cleanup.AsControl(), C.Spacer()).Visible(new LayoutVisibility(minimal)),
+                L.Column(C.Label("Pre-process"), cleanup.AsControl(), crop, C.Spacer()).Visible(new LayoutVisibility(minimal)),
                 C.Button(ScanCommand, ButtonImagePosition.Left).AlignCenter().Height(30)
             ).Visible(!_onboardingVis),
             C.Filler()

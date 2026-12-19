@@ -6,7 +6,7 @@ Click **Scan** and pages appear immediately in the desktop. A rotating ring show
 
 Double-click a thumbnail for an in-window comparison. With cleanup off, opening review generates an optional processed preview. Click a page to use that version and advance. Previous and Next browse without changing the choice. Click the dark background or press Escape to exit. Use Select all, select a passage and click Copy selection, or use Copy .md. PDF export uses the chosen image with OCR enabled.
 
-Both versions are retained for the open page only. Undo supports switching. Auto-save profiles process before saving and still honor clear-after-save. Manual edits are separate from the two snapshots. The main desktop skips automatic cropping. The separate Batch Scan window and console retain their own profile controls.
+Both versions are retained for the open page only. Undo supports switching. Auto-save profiles process before saving and still honor clear-after-save. Manual edits are separate from the two snapshots. Auto crop starts off. Its sidebar value persists and applies to new processed pages. In review, drag any edge or corner on the processed pane to refine the crop. The dimmed area shows what will be excluded. The checkbox in review affects only the current page. Unchecking restores the full page and checking again restores your last rectangle. The separate Batch Scan window and console retain their own profile controls.
 
 ## Review and table export
 

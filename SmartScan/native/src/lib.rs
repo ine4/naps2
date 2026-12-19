@@ -1,4 +1,5 @@
 mod cleanup;
+mod crop;
 mod layout;
 use fast_image_resize::{
     images::{Image, ImageRef},

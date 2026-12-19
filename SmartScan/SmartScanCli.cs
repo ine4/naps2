@@ -16,8 +16,8 @@ internal static class SmartScanCli
 {
     private const string Usage = """
         smartscan devices [--json]
-        smartscan process INPUT [ -o OUTPUT ] [--json]
-        smartscan scan --device NAME_OR_ID -o OUTPUT [--source glass|feeder|duplex] [--dpi 300] [--json]
+        smartscan process INPUT [ -o OUTPUT ] [--auto-crop] [--json]
+        smartscan scan --device NAME_OR_ID -o OUTPUT [--source glass|feeder|duplex] [--dpi 300] [--auto-crop] [--json]
         smartscan worker
 
         INPUT is a PDF or image. Omit -o to print Markdown for a file.
@@ -81,12 +81,14 @@ internal static class SmartScanCli
                 throw new UsageError("Expected process INPUT, scan or devices. See smartscan --help.");
             string? input = scan ? null : Path.GetFullPath(args[1]);
             string? output = null, deviceName = null;
+            bool autoCrop = false;
             int dpi = 300;
             var source = PaperSource.Flatbed;
             for (int i = scan ? 1 : 2; i < args.Length; i++)
             {
                 string option = args[i];
                 if (option == "--json") continue;
+                if (option == "--auto-crop") { autoCrop = true; continue; }
                 if (++i >= args.Length) throw new UsageError($"Missing value for {option}");
                 string value = args[i];
                 switch (option)
@@ -150,7 +152,7 @@ internal static class SmartScanCli
             await foreach (var page in pages)
             {
                 using var owned = page;
-                using var pair = PageComparison.Create(context, page);
+                using var pair = PageComparison.Create(context, page, autoCrop);
                 if (pair.Text.Error != null) throw new IOException(pair.Text.Error);
                 markdown.Add(pair.Text.Markdown);
                 if (format == ".zip") originals.Add(pair.Original.Clone());

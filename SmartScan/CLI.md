@@ -11,9 +11,11 @@ The [Windows x64 installer](https://github.com/ine4/naps2/releases/latest/downlo
 ```powershell
 smartscan process "invoice.pdf"
 smartscan process "invoice.pdf" -o "invoice.md"
-smartscan process "receipt.jpg" -o "receipt-searchable.pdf"
+smartscan process "receipt.jpg" --auto-crop -o "receipt-searchable.pdf"
 smartscan process "book.tif" -o "review.zip" --json
 ```
+
+Pass `--auto-crop` to `process` or `scan` to trim blank margins before OCR. The default keeps the full page. ZIP always retains an uncropped original.
 
 The CLI runs automatic cleanup and English OCR without a review window. Omit `-o` to print Markdown. Use `-o` or `--output` to save a file. Create the destination folder first. Existing files are never overwritten.
 

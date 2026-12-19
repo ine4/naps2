@@ -61,7 +61,7 @@ public class WinFormsDesktopForm : DesktopForm
             {
                 try
                 {
-                    var result = PageComparison.Create(context, source);
+                    var result = PageComparison.Create(context, source, config.Get(c => c.AutoCropReview));
                     result.UseProcessed = true;
                     return result;
                 }
@@ -121,7 +121,8 @@ public class WinFormsDesktopForm : DesktopForm
                     page.OriginalText = await Task.Run(() => PageComparison.ReadOriginal(source));
                     return;
                 }
-                var pair = await Task.Run(() => PageComparison.Create(context, source));
+                var autoCrop = Config.Get(c => c.AutoCropReview);
+                var pair = await Task.Run(() => PageComparison.Create(context, source, autoCrop));
                 if (page.IsDisposed || _form.IsDisposed)
                 {
                     pair.Dispose();
@@ -271,10 +272,59 @@ public class WinFormsDesktopForm : DesktopForm
         }
     }
 
+    private Task UpdateCrop(UiImage page, ScanBounds? bounds)
+    {
+        var pair = page.Comparison!;
+        int revision = ++pair.CropRevision;
+        page.Processing = ApplyAsync();
+        _animation.Start();
+        Commands.UpdateState();
+        return page.Processing;
+
+        async Task ApplyAsync()
+        {
+            using var source = pair.FullProcessed.Clone();
+            await Task.Delay(180);
+            if (page.IsDisposed || revision != pair.CropRevision) return;
+            await _workers.WaitAsync();
+            try
+            {
+                if (page.IsDisposed || revision != pair.CropRevision) return;
+                var result = await Task.Run(() =>
+                {
+                    using var full = source.Render();
+                    using var aligned = _context.ImageContext.Load(new MemoryStream(pair.AlignedPreview));
+                    return pair.MakeCrop(_context, full, aligned, bounds);
+                });
+                if (page.IsDisposed || revision != pair.CropRevision || _form.IsDisposed)
+                {
+                    result.Image?.Dispose();
+                    return;
+                }
+                pair.SetCrop(bounds, result);
+                if (pair.UseProcessed) page.ReplaceInternalImage(pair.Processed.Clone());
+                page.ProcessingError = null;
+            }
+            catch (Exception ex)
+            {
+                if (!page.IsDisposed && revision == pair.CropRevision) page.ProcessingError = ex.Message;
+            }
+            finally
+            {
+                _workers.Release();
+                if (!_form.IsDisposed) _form.BeginInvoke(() =>
+                {
+                    Commands.UpdateState();
+                    NativeListView.Invalidate();
+                });
+            }
+        }
+    }
+
     private void OpenReview(UiImage page)
     {
         if (_review != null) return;
-        _review = new ScanReviewOverlay(ImageList, PreparePage, (item, processed) =>
+        _review = new ScanReviewOverlay(ImageList, PreparePage, UpdateCrop, (item, processed) =>
         {
             if (item.Comparison is not { } pair)
             {

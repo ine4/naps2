@@ -12,6 +12,12 @@ internal sealed class ScanReviewOverlay : UserControl
     private readonly ScanPreview _preview;
     private bool _loadingDetail;
     private readonly Font _codeFont = new("Consolas", 9);
+    private readonly CheckBox _crop = new()
+    {
+        Text = "Auto crop", AutoSize = true, Dock = DockStyle.Fill, Cursor = Cursors.Hand, Enabled = false
+    };
+    private readonly Func<UiImage, ScanBounds?, Task> _updateCrop;
+    private bool _settingCrop;
     private readonly Button _fit = Choice("Fit");
     private readonly Button _selectText = Choice("Select all");
     private readonly Button _save = Choice("Save .md");
@@ -32,9 +38,19 @@ internal sealed class ScanReviewOverlay : UserControl
         Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, ReadOnly = true,
         BorderStyle = BorderStyle.None, BackColor = Color.White, ForeColor = Color.FromArgb(33, 48, 65)
     };
-    public ScanReviewOverlay(UiImageList pages, Func<UiImage, Task> prepare, Action<UiImage, bool> select)
+    public ScanReviewOverlay(UiImageList pages, Func<UiImage, Task> prepare,
+        Func<UiImage, ScanBounds?, Task> updateCrop, Action<UiImage, bool> select)
     {
         _preview = new ScanPreview(_view);
+        _updateCrop = updateCrop;
+        _preview.CropChanged += ChangeCrop;
+        _crop.CheckedChanged += (_, _) =>
+        {
+            if (_settingCrop || _page?.Comparison is not { } pair) return;
+            var next = _crop.Checked ? _preview.LastBounds ?? pair.LastCrop ?? pair.Detected : (ScanBounds?)null;
+            _preview.SetBoundsForCrop(pair.Frame, next);
+            ChangeCrop(next);
+        };
         _view.Changed += () =>
         {
             _fit.Text = _view.Zoom == 1 ? "Fit" : $"{_view.Zoom:0.#}×  ·  Fit";
@@ -71,7 +87,7 @@ internal sealed class ScanReviewOverlay : UserControl
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.Controls.Add(_original, 0, 0);
-        grid.Controls.Add(Header(_processed, _fit), 1, 0);
+        grid.Controls.Add(Header(Header(_processed, _crop), _fit), 1, 0);
         var expand = Choice("Expand");
         expand.Enabled = true;
         expand.Click += (_, _) =>
@@ -167,6 +183,8 @@ internal sealed class ScanReviewOverlay : UserControl
         _previous.Visible = _next.Visible = _pages.Images.Count > 1;
         _previous.Enabled = index > 0;
         _next.Enabled = index + 1 < _pages.Images.Count;
+        _crop.Enabled = false;
+        SetCropChecked(false);
         _preview.SetImages(null, null);
         _loadingDetail = false;
         _copy.Enabled = false;
@@ -185,6 +203,9 @@ internal sealed class ScanReviewOverlay : UserControl
                 using var left = new MemoryStream(pair.OriginalFit);
                 using var right = new MemoryStream(pair.ProcessedFit);
                 _preview.SetImages(Decode(left), Decode(right));
+                _preview.SetBoundsForCrop(pair.Frame, pair.Crop);
+                SetCropChecked(pair.Crop.HasValue);
+                _crop.Enabled = true;
             }
             else
             {
@@ -203,7 +224,7 @@ internal sealed class ScanReviewOverlay : UserControl
         }
     }
 
-    private static TableLayoutPanel Header(Control left, Button right)
+    private static TableLayoutPanel Header(Control left, Control right)
     {
         var row = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -213,6 +234,31 @@ internal sealed class ScanReviewOverlay : UserControl
         row.Controls.Add(left, 0, 0);
         row.Controls.Add(right, 1, 0);
         return row;
+    }
+
+    private void SetCropChecked(bool value)
+    {
+        _settingCrop = true;
+        _crop.Checked = value;
+        _settingCrop = false;
+    }
+
+    private async void ChangeCrop(ScanBounds? bounds)
+    {
+        if (_page is not { IsDisposed: false, Comparison: { } pair } page) return;
+        int generation = _generation;
+        _selectText.Enabled = _copy.Enabled = _save.Enabled = false;
+        _text.Text = "Reading selection…";
+        var pending = _updateCrop(page, bounds);
+        await pending;
+        if (IsDisposed || page.IsDisposed || generation != _generation || page.Processing != pending) return;
+        if (page.ProcessingError != null)
+        {
+            _preview.SetBoundsForCrop(pair.Frame, pair.Crop);
+            SetCropChecked(pair.Crop.HasValue);
+            ShowText(new ScanText("", page.ProcessingError));
+        }
+        else ShowText(pair.Text);
     }
 
     private void SaveMarkdown()
@@ -275,7 +321,7 @@ internal sealed class ScanReviewOverlay : UserControl
         Bitmap? left = null, right = null;
         try
         {
-            using var image = pair.Processed.Clone();
+            using var image = pair.FullProcessed.Clone();
             await Task.WhenAll(Task.Run(() =>
             {
                 using var stream = new MemoryStream(pair.AlignedPreview);
