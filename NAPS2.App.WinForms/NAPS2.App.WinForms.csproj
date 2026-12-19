@@ -52,8 +52,10 @@
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and Exists('../SmartScan/runtime/python.exe')">
     <Content Include="../SmartScan/native/target/release/scan_pixels.dll" Condition="Exists('../SmartScan/native/target/release/scan_pixels.dll')" Link="SmartScan/scan_pixels.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../SmartScan/markdown_ocr.py" Link="SmartScan/markdown_ocr.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../SmartScan/native_ops.py" Link="SmartScan/native_ops.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../SmartScan/process.py" Link="SmartScan/process.py" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../SmartScan/runtime/**/*" Exclude="../SmartScan/runtime/python.zip;../SmartScan/runtime/**/__pycache__/**">
+    <Content Include="../SmartScan/runtime/eng.best" Condition="Exists('../SmartScan/runtime/eng.best')" Link="SmartScan/best/eng.traineddata" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../SmartScan/runtime/**/*" Exclude="../SmartScan/runtime/eng.best;../SmartScan/runtime/python.zip;../SmartScan/runtime/**/__pycache__/**">
       <Link>SmartScan/runtime/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

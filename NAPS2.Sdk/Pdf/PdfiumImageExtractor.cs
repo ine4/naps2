@@ -7,6 +7,18 @@ internal static class PdfiumImageExtractor
 {
     public static IMemoryImage? GetSingleImage(ImageContext imageContext, PdfPage page, bool ignoreHiddenText)
     {
+        // A reflected scan needs the PDF transform, but still has a known raster size.
+        // Only optimize rendering, preserving the original PDF storage for export.
+        if (ignoreHiddenText && page.AnnotCount == 0 && page.ObjectCount == 1)
+        {
+            var obj = page.GetObject(0);
+            var fill = PdfMatrix.FillPage(page.BoundingBox);
+            var flipped = fill with { d = -fill.d, f = fill.f + fill.d };
+            if (obj.IsImage && PdfMatrix.EqualsWithinTolerance(obj.Matrix, flipped) &&
+                obj.ImageMetadata is { Width: > 0 and <= 10000, Height: > 0 and <= 10000,
+                    BitsPerPixel: 24 or 32 } metadataForRender)
+                return RenderPdfPageToNewImage(imageContext, page, metadataForRender);
+        }
         using var imageObj = GetSingleImageObject(page, ignoreHiddenText);
         if (imageObj != null)
         {

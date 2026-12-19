@@ -1,3 +1,4 @@
+using NAPS2.Images.Bitwise;
 using System.Runtime.InteropServices;
 
 namespace NAPS2.Images;
@@ -8,6 +9,9 @@ internal static class NativeScanPixels
 {
     private delegate IntPtr Encode(IntPtr pixels, int stride, int width, int height, int channels,
         int targetWidth, int targetHeight, out nuint length);
+    private delegate int Correct(IntPtr src, IntPtr dst, int stride, int width, int height, int channels,
+        byte[] curves, int[]? scales);
+    private static readonly Correct? Corrector;
     private delegate void Free(IntPtr data, nuint length);
     private delegate int Score(IntPtr pixels, int stride, int width, int height, int channels,
         int margin, IntPtr angles, int count, IntPtr output, int length);
@@ -25,6 +29,8 @@ internal static class NativeScanPixels
         {
             if (NativeLibrary.TryGetExport(library, "scan_scores", out var score))
                 Scorer = Marshal.GetDelegateForFunctionPointer<Score>(score);
+            if (NativeLibrary.TryGetExport(library, "scan_correct", out var correct))
+                Corrector = Marshal.GetDelegateForFunctionPointer<Correct>(correct);
             Encoder = Marshal.GetDelegateForFunctionPointer<Encode>(encode);
             Release = Marshal.GetDelegateForFunctionPointer<Free>(free);
         }
@@ -45,6 +51,32 @@ internal static class NativeScanPixels
         fixed (int* output = scores)
             return Scorer(data.safePtr, data.stride, data.w, data.h, data.bytesPerPixel, margin,
                 (IntPtr)coefficients, angles.Length, (IntPtr)output, scores.Length) == 1;
+    }
+
+    internal static IMemoryImage? TryCorrect(IMemoryImage image)
+    {
+        if (Corrector == null || Environment.GetEnvironmentVariable("NAPS2_DISABLE_RUST") == "1") return null;
+        var histogram = new WhiteBlackPointPreOp(CorrectionMode.Document);
+        histogram.Perform(image);
+        var calibration = new WhiteBlackPointOp(histogram);
+        if (calibration.DocumentCurves is not { Length: 1024 } curves ||
+            calibration.ChromaScales is { Length: not 256 }) return null;
+        var output = image.CopyBlank();
+        bool success = false;
+        try
+        {
+            using var read = image.Lock(LockMode.ReadOnly, out var src);
+            using var write = output.Lock(LockMode.WriteOnly, out var dst);
+            success = Supported(src) && Supported(dst) && src.stride == dst.stride &&
+                      src.bytesPerPixel == dst.bytesPerPixel &&
+                      Corrector(src.safePtr, dst.safePtr, src.stride, src.w, src.h, src.bytesPerPixel,
+                          curves, calibration.ChromaScales) == 1;
+            return success ? output : null;
+        }
+        finally
+        {
+            if (!success) output.Dispose();
+        }
     }
 
     internal static byte[]? TryPng(IMemoryImage image, double scale)

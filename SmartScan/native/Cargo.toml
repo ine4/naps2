@@ -10,3 +10,4 @@ crate-type = ["cdylib"]
 [dependencies]
 fast_image_resize = "6.2"
 png = "0.18"
+serde_json = "1"

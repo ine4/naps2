@@ -13,6 +13,27 @@ internal static class ScanBenchmark
     public static async Task Main(string[] args)
     {
         using var context = new ScanningContext(new GdiImageContext());
+        if (args[0] == "--pdf")
+        {
+            var timer = Stopwatch.StartNew();
+            await foreach (var page in new NAPS2.Pdf.PdfImporter(context).Import(args[1]))
+            {
+                using var owned = page;
+                using (var rendered = page.Render())
+                    Console.WriteLine($"Import {rendered.Width}x{rendered.Height} {timer.Elapsed.TotalMilliseconds:F0} ms");
+                for (int i = 0; i < int.Parse(args[2]); i++)
+                {
+                    timer.Restart();
+                    using var pair = PageComparison.Create(context, page);
+                    timer.Stop();
+                    if (pair.Text.Error != null) throw new Exception(pair.Text.Error);
+                    var md = pair.Text.Markdown;
+                    Console.WriteLine($"Pipeline {timer.Elapsed.TotalMilliseconds:F0} ms, table lines {md.Split('\n').Count(l => l.StartsWith('|'))}");
+                    if (args.Length > 3) File.WriteAllText(args[3], md);
+                }
+            }
+            return;
+        }
         using var source = context.ImageContext.Load(args[0]);
         Console.WriteLine($"{source.Width}x{source.Height} {source.PixelFormat}");
         var type = typeof(PageComparison);
@@ -23,6 +44,23 @@ internal static class ScanBenchmark
             throw new InvalidOperationException("Native library unavailable or unsupported image layout");
         if (native.GetField("Scorer", flags)!.GetValue(null) == null)
             throw new InvalidOperationException("Missing native deskew support");
+        var correct = native.GetMethod("TryCorrect", flags)!.CreateDelegate<Func<IMemoryImage, IMemoryImage?>>();
+        byte[]? expected = null;
+        foreach (var rust in Modes(int.Parse(args[1]) + 1))
+        {
+            using var input = source.Clone();
+            var timer = Stopwatch.StartNew();
+            using var result = rust ? correct(input) ?? throw new Exception("Rust correction unavailable")
+                : input.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
+            timer.Stop();
+            using var bmp = result.SaveToMemoryStream(ImageFileFormat.Bmp);
+            var bytes = bmp.ToArray();
+            expected ??= bytes;
+            var offset = BitConverter.ToInt32(bytes, 10);
+            if (!bytes.AsSpan(offset).SequenceEqual(expected.AsSpan(offset)))
+                throw new Exception("Correction pixels changed");
+            Console.WriteLine($"Correction {rust} {timer.Elapsed.TotalMilliseconds:F2}");
+        }
         var angle = type.GetMethod("SkewAngle", flags)!.CreateDelegate<Func<IMemoryImage, double>>();
         double? originalAngle = null;
         foreach (var rust in Modes(int.Parse(args[1]) + 1))

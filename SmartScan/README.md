@@ -27,7 +27,9 @@ dotnet build NAPS2.App.WinForms -r win-x64
 ./NAPS2.App.WinForms/bin/Debug/net11.0-windows/win-x64/NAPS2.exe
 ```
 
-Setup downloads a private embedded CPython 3.12 runtime, wheels, model files and English language data. Keep the entire build output together. Without runtime setup a clean build omits review. Processing is local, using temporary files under the NAPS2 session folder. No model loads at app startup. The external worker has a two-minute limit per invocation. Failure keeps the original available.
+Setup downloads a private embedded CPython 3.12 runtime, wheels, model files and English language data. Keep the entire build output together. Without runtime setup a clean build omits review. Processing is local. Two workers start on demand for geometry and OCR. They exchange length-prefixed image buffers and Markdown over pipes. Each stage has a two-minute timeout. Closing ScannerApp closes the pipes. ONNX sessions and [tesserocr](https://github.com/sirfz/tesserocr) language models stay loaded between pages. Older runtimes without tesserocr can use the bundled Tesseract executable through standard input and output. Failure keeps the original available.
+
+For a single vertically reflected full-page scan, PDFium now renders at the embedded resolution, preserving the flip. The PDF itself remains available for original export. A small deskew angle below 0.2 degrees can blur punctuation. For table detection on pages up to 3600 pixels, OCR then uses the registered scan before that rotation.
 
 To list ScannerApp under Windows Open with for PDF, JPEG, PNG, BMP and TIFF files, run the following from the repository root after building. This registers the current path for your user and preserves existing defaults. Repeat after moving the build.
 
@@ -39,7 +41,7 @@ To list ScannerApp under Windows Open with for PDF, JPEG, PNG, BMP and TIFF file
 
 Build the native library before the Windows app. The default Cargo command assumes a Windows x64 Rust toolchain and linker. On a station without MSVC, install the GNU toolchain with `rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal` and use `cargo +stable-x86_64-pc-windows-gnu` in place of `cargo`.
 
-SmartScan loads scan_pixels.dll from its own directory on first use. It parallelizes line voting for deskew, compresses the aligned page with [png](https://github.com/image-rs/image-png), and uses [fast_image_resize](https://github.com/Cykooz/fast_image_resize) for fit previews. The SDK still computes the angle from the histogram. Only the small display previews use the new resampling filter. PNG metadata matches the sRGB and gamma settings used by Windows for OCR. The original path remains available for unsupported layouts, builds without the library, and sessions launched with `NAPS2_DISABLE_RUST=1`.
+SmartScan loads scan_pixels.dll from its own directory on first use. It parallelizes line voting for deskew, compresses the aligned page with [png](https://github.com/image-rs/image-png), and uses [fast_image_resize](https://github.com/Cykooz/fast_image_resize) for fit previews. The SDK still computes the angle from the histogram. Rust also applies the illumination map, color curves and bilateral filter. Windows x64 machines with AVX2 use a 15-row cache for the filter. Rust reconstructs ruled, underlined and borderless tables from word coordinates. Only the small display previews use the new resampling filter. PNG metadata matches the sRGB and gamma settings used by Windows for OCR. The original path remains available for unsupported layouts, builds without the library, and sessions launched with `NAPS2_DISABLE_RUST=1`.
 
 ### Compare the two paths
 
@@ -52,9 +54,21 @@ dotnet build NAPS2.App.WinForms -r win-x64 -c Release -p:ScanBenchmark=true -p:B
 ./NAPS2.App.WinForms/bin/RustBench/Release/net11.0-windows/win-x64/NAPS2.exe NAPS2.Sdk.Tests/Resources/autocrop_table.jpg 6 3
 ```
 
+For a local PDF, pass `--pdf path.pdf 4` to the benchmark runner. The first run starts the workers. An optional fourth argument writes the last page’s Markdown to a specified output path. Use a new path for private data.
+
+### Optional GPU OCR benchmark
+
+[RapidOCR](https://github.com/RapidAI/RapidOCR) is only needed for this benchmark. Provide an upright page image and a matching Markdown reference containing decimal amounts. Add `--rotate` for upside-down input. A separate ONNX profile verifies DirectML execution. The benchmark times one first call and three subsequent calls per engine, reporting the median of the latter. The decimal comparison counts duplicates but does not evaluate cell placement or general recognition accuracy. All engines use loaded models and in-memory pixels.
+
+```powershell
+$deps = Join-Path $env:TEMP ScannerOcrBenchmark
+python -m pip install --target $deps --only-binary=:all: --no-deps --python-version 3.12 rapidocr_onnxruntime==1.4.4 pyclipper shapely pyyaml pillow six tqdm colorama
+./SmartScan/runtime/python.exe SmartScan/benchmark_ocr.py $deps page.png reference.md
+```
+
 ## Components and limitations
 
-* [OpenCV](https://github.com/opencv/opencv) provides contour detection, perspective warp and illumination normalization. NAPS2 handles deskew, frame detection, background and contrast correction, faint bleed-through suppression and filtering. Faint ink can be suppressed too.
+* [OpenCV](https://github.com/opencv/opencv) provides contour detection, perspective warp and lighting estimation. NAPS2 handles deskew, frame detection and histogram calibration. Faint ink can be suppressed too.
 * [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) provides [orientation](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) and [UVDoc](https://huggingface.co/PaddlePaddle/UVDoc_onnx) through [ONNX Runtime DirectML](https://github.com/microsoft/onnxruntime) with CPU fallback. The orientation threshold is 80%. Perspective correction needs a prominent quadrilateral against a darker surround. UVDoc runs when multiple text lines curve in the same direction. Photographs, handwriting and unusual layouts can be misclassified.
 * NAPS2 bundles [Tesseract](https://github.com/tesseract-ocr/tesseract). Setup adds [fast](https://github.com/tesseract-ocr/tessdata_fast) and [best](https://github.com/tesseract-ocr/tessdata_best) English data. The Markdown panel uses the best model for separately underlined tables and fast otherwise. OCR may be inaccurate.
 

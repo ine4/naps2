@@ -50,6 +50,11 @@ internal class WhiteBlackPointOp : UnaryBitwiseImageOp
     private readonly byte[]? _bTable;
     private readonly int[]? _chromaScales;
 
+    internal byte[]? DocumentCurves => _valid && _mode == CorrectionMode.Document
+        ? [.. _bTable!, .. _gTable!, .. _rTable!, .. (_lumTable ?? new byte[256])]
+        : null;
+    internal int[]? ChromaScales => _chromaScales;
+
     public WhiteBlackPointOp(WhiteBlackPointPreOp preOp)
     {
         _mode = preOp.Mode;

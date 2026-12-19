@@ -1,3 +1,5 @@
+mod cleanup;
+mod layout;
 use fast_image_resize::{
     images::{Image, ImageRef},
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
@@ -98,7 +100,7 @@ pub unsafe extern "C" fn scan_png(
 }
 
 /// # Safety
-/// Both arguments must be the unmodified output of a successful scan_png call.
+/// Both arguments must be the unmodified output of a successful scan_png or scan_markdown call.
 #[no_mangle]
 pub unsafe extern "C" fn scan_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {

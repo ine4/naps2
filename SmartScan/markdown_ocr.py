@@ -3,7 +3,6 @@ from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 
@@ -93,7 +92,7 @@ def sparse_tables(lines, headers):
         size = max(1, int(np.median([w[3] for w in words])))
         rows = []
         for word in words:
-            if word[0] < baseline - 1.6*size:
+            if word[0] < baseline - 1.6*size or max(word[2:4]) < size*.38 or not word[4].strip("~_"):
                 continue
             if not rows or word[0]-rows[-1][0][0] > .7*size:
                 rows.append([])
@@ -107,8 +106,6 @@ def sparse_tables(lines, headers):
                 break
             cells = [[] for _ in spans]
             for cy,x,w,h,value in sorted(row, key=lambda item:item[1]):
-                if max(w,h) < size*.38 or not value.strip("~_"):
-                    continue
                 col = bisect_right(limits, x+w/2)
                 cells[col].append(value)
             if sum(bool(c) for c in cells) < max(3, len(cells)*.4):
@@ -127,6 +124,12 @@ def sparse_tables(lines, headers):
 
 
 def layout(tsv, grids, headers=()):
+    from native_ops import markdown
+    result = markdown(tsv, grids, headers)
+    return python_layout(tsv, grids, headers) if result is None else result
+
+
+def python_layout(tsv, grids, headers=()):
     cells = [[[[] for _ in xs[1:]] for _ in ys[1:]] for xs, ys in grids]
     lines = defaultdict(list)
     for record in tsv.splitlines()[1:]:
@@ -190,12 +193,21 @@ def layout(tsv, grids, headers=()):
     return "\n\n".join(body for _, body in sorted(blocks))
 
 
-def recognize(folder, exe):
-    gray = cv.imdecode(np.fromfile(folder / "page.png", np.uint8), cv.IMREAD_GRAYSCALE)
+try:
+    import tesserocr
+except ImportError:
+    tesserocr = None
+
+# Requests are serialized by the OCR pipe. Keep separate language instances
+# for fast and best, and release page data after each recognition.
+engines = {}
+
+
+def recognize(page, original, exe):
+    gray = cv.imdecode(np.frombuffer(page, np.uint8), cv.IMREAD_GRAYSCALE)
     # Cleaned ink can join underlines to nearby text. Detect headers before
     # contrast enhancement when a registered source is available.
-    original = folder / "aligned.png"
-    candidate = cv.imdecode(np.fromfile(original, np.uint8), cv.IMREAD_GRAYSCALE) if original.exists() else gray.copy()
+    candidate = cv.imdecode(np.frombuffer(original, np.uint8), cv.IMREAD_GRAYSCALE) if original else gray.copy()
     headers = header_rules(candidate)
     if headers:
         gray = candidate
@@ -203,20 +215,37 @@ def recognize(folder, exe):
     else:
         grids = detect_grids(gray)
     runtime = Path(__file__).parent / "runtime"
-    if headers and (runtime / "eng.best").exists():
-        shutil.copyfile(runtime / "eng.best", folder / "eng.traineddata")
-        runtime = folder
+    if headers and (runtime.parent / "best" / "eng.traineddata").exists():
+        runtime = runtime.parent / "best"
+    if tesserocr is not None:
+        if runtime not in engines:
+            engines[runtime] = tesserocr.PyTessBaseAPI(path=str(runtime), lang="eng")
+        api = engines[runtime]
+        try:
+            api.SetPageSegMode(tesserocr.PSM.SINGLE_BLOCK if grids or headers else tesserocr.PSM.AUTO)
+            pixels = gray if grids or headers else cv.imdecode(np.frombuffer(page, np.uint8), cv.IMREAD_COLOR_RGB)
+            height, width = pixels.shape[:2]
+            api.SetImageBytes(pixels.tobytes(), width, height, 1 if pixels.ndim == 2 else 3, pixels.strides[0])
+            if not api.Recognize(timeout=105000):
+                raise RuntimeError("Tesseract recognition failed")
+            return layout("header\n" + api.GetTSVText(0), grids, headers)
+        finally:
+            api.Clear()
+            api.ClearAdaptiveClassifier()
     if grids or headers:
-        cv.imencode(".png", gray)[1].tofile(folder / "page.png")
-    args = [exe, str(folder / "page.png"), str(folder / "ocr"), "--tessdata-dir",
-            str(runtime), "-l", "eng",
-            "-c", "tessedit_create_tsv=1"]
+        page = cv.imencode(".png", gray)[1].tobytes()
+    args = [str(exe), "stdin", "stdout", "--tessdata-dir", str(runtime),
+            "-l", "eng", "-c", "tessedit_create_tsv=1"]
     if grids or headers:
         args.extend(["--psm", "6"])
-    subprocess.run(args, timeout=105, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-    md = layout((folder / "ocr.tsv").read_text(encoding="utf-8"), grids, headers)
-    (folder / "ocr.md").write_text(md, encoding="utf-8")
+    result = subprocess.run(args, input=page, capture_output=True, timeout=105, check=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    return layout(result.stdout.decode("utf-8"), grids, headers)
 
 
 if __name__ == "__main__":
-    recognize(Path(sys.argv[1]), sys.argv[2])
+    folder = Path(sys.argv[1])
+    aligned = folder / "aligned.png"
+    md = recognize((folder / "page.png").read_bytes(), aligned.read_bytes() if aligned.exists() else None,
+                   sys.argv[2])
+    (folder / "ocr.md").write_text(md, encoding="utf-8")

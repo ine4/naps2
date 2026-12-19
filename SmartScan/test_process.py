@@ -39,6 +39,19 @@ class ProcessingTests(unittest.TestCase):
 
 
 class MarkdownTests(unittest.TestCase):
+    def test_reuse_ocr_engine(self):
+        import markdown_ocr as ocr
+        if ocr.tesserocr is None:
+            self.skipTest("Run setup to install tesserocr")
+        engines = []
+        for number in [123, 456]:
+            image = np.full((500,1200,3), 255, np.uint8)
+            cv.putText(image, f"Scanner test {number}", (100,250), 0, 3, (0,0,0), 4)
+            result = ocr.recognize(cv.imencode(".bmp", image)[1].tobytes(), None, None)
+            self.assertIn(str(number), result)
+            engines.append(ocr.engines[Path(ocr.__file__).parent / "runtime"])
+        self.assertIs(engines[0], engines[1])
+
     def test_grid_shape(self):
         path = Path(__file__).parents[1] / "NAPS2.Sdk.Tests/Resources/autocrop_table.jpg"
         grids = detect_grids(cv.imread(str(path), cv.IMREAD_GRAYSCALE))
@@ -60,6 +73,14 @@ class MarkdownTests(unittest.TestCase):
                                  for y,row in enumerate(rows) for x,v in enumerate(row) if v)
         tsv = tsv.replace("\td\n", "\t$19.99 ’\n")
         rows[1][-1] = "$19.99"
+        self.assertEqual(layout(tsv, [], headers), table(rows))
+
+    def test_speck_before_row_does_not_split_table(self):
+        headers = [(100, [(x,x+60) for x in range(0,400,100)])]
+        rows = [["a", "b", "c", "d"]]*4
+        tsv = "header" + "".join(f"\n5\t1\t1\t1\t{y}\t1\t{x*100}\t{70+y*45}\t15\t26\t95\t{v}"
+                                 for y,row in enumerate(rows) for x,v in enumerate(row))
+        tsv += "\n5\t1\t1\t1\t2\t1\t495\t149\t8\t8\t95\t."
         self.assertEqual(layout(tsv, [], headers), table(rows))
 
     def test_aligned_borderless(self):

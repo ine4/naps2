@@ -1,4 +1,5 @@
 ﻿using NAPS2.Pdf;
+using NAPS2.Pdf.Pdfium;
 using NAPS2.Sdk.Tests.Asserts;
 using PdfSharpCore.Pdf.IO;
 using Xunit;
@@ -29,6 +30,26 @@ public class PdfiumPdfRendererTests : ContextualTests
         Assert.Single(images);
         // This also verifies that the renderer gets the actual image dpi (72)
         ImageAsserts.Similar(ImageResources.dog, images[0]);
+    }
+
+    [Fact]
+    public void RenderReflectedScanAtNativeSize()
+    {
+        lock (PdfiumNativeLibrary.Instance)
+        {
+            var data = PdfResources.image_pdf;
+            using var doc = PdfDocument.Load(data, data.Length);
+            using var page = doc.GetPage(0);
+            var obj = page.GetObject(0);
+            var fill = PdfMatrix.FillPage(page.BoundingBox);
+            obj.Matrix = fill with { d = -fill.d, f = fill.f + fill.d };
+            using var actual = PdfiumImageExtractor.GetSingleImage(ImageContext, page, true);
+            Assert.NotNull(actual);
+            using var expected = new PdfiumPdfRenderer().RenderPageToNewImage(
+                ImageContext, page, 0, PdfRenderSize.FromDpi(72));
+            ImageAsserts.Similar(expected, actual);
+            Assert.Null(PdfiumImageExtractor.GetSingleImage(ImageContext, page, false));
+        }
     }
 
     [Fact]

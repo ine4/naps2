@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Text;
 using NAPS2.Scan;
 
 namespace NAPS2.Images;
@@ -48,49 +48,53 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
 
     public static bool HasEnglish => File.Exists(Path.Combine(Root, "runtime", "eng.traineddata"));
 
+    private static readonly ScanWorker Geometry = new("geometry");
+    private static readonly ScanWorker Ocr = new("ocr");
+
     public static PageComparison Create(ScanningContext context, ProcessedImage source)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(Paths.Temp, Path.GetRandomFileName()));
-        string FileInJob(string name) => Path.Combine(folder.FullName, name);
+        float dpiX, dpiY;
+        byte[][] buffers;
+        using (var input = source.Render())
+        using (var bmp = input.SaveToMemoryStream(ImageFileFormat.Bmp))
+        {
+            dpiX = input.HorizontalResolution;
+            dpiY = input.VerticalResolution;
+            buffers = Geometry.Run(bmp.ToArray());
+        }
+        var image = context.ImageContext.Load(new MemoryStream(buffers[0]));
         try
         {
-            float dpiX, dpiY;
-            using (var input = source.Render())
-            {
-                dpiX = input.HorizontalResolution;
-                dpiY = input.VerticalResolution;
-                input.Save(FileInJob("input.bmp"), ImageFileFormat.Bmp);
-            }
-            Run(Path.Combine(Root, "runtime", "python.exe"), Path.Combine(Root, "process.py"), folder.FullName);
-            var image = context.ImageContext.Load(FileInJob("geometry.png"));
-            try
-            {
-                image.SetResolution(dpiX, dpiY);
-                var deskew = new RotationTransform(-SkewAngle(image));
-                image = image.PerformTransform(deskew);
-                using var aligned = context.ImageContext.Load(FileInJob("aligned.png")).PerformTransform(deskew);
-                var alignedBytes = AlignedPng(aligned);
-                image = image.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
-                var text = ReadText(image, alignedBytes);
-                var originalFit = FitPreview(aligned);
-                var processedFit = FitPreview(image);
-                var data = source.PostProcessingData;
-                var processed = context.CreateProcessedImage(image, lossless: true)
-                    .WithPostProcessingData(new PostProcessingData
-                    {
-                        PageNumber = data.PageNumber, PageSide = data.PageSide, Barcode = data.Barcode
-                    }, true);
-                return new PageComparison(source.Clone(), processed, text, alignedBytes, originalFit, processedFit);
-            }
-            finally
+            image.SetResolution(dpiX, dpiY);
+            var skew = SkewAngle(image);
+            var deskew = new RotationTransform(-skew);
+            image = image.PerformTransform(deskew);
+            // Tiny rotations resample fine punctuation. Let header detection and
+            // table OCR use the unresampled scan while both previews stay aligned.
+            var raw = context.ImageContext.Load(new MemoryStream(buffers[1]));
+            bool useRawTable = Math.Abs(skew) < 0.2 && Math.Max(raw.Width, raw.Height) <= 3600;
+            using var aligned = raw.PerformTransform(deskew);
+            var alignedBytes = AlignedPng(aligned);
+            if (NativeScanPixels.TryCorrect(image) is { } corrected)
             {
                 image.Dispose();
+                image = corrected;
             }
+            else image = image.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
+            var text = ReadText(image, useRawTable ? buffers[1] : alignedBytes);
+            var originalFit = FitPreview(aligned);
+            var processedFit = FitPreview(image);
+            var data = source.PostProcessingData;
+            var processed = context.CreateProcessedImage(image, lossless: true)
+                .WithPostProcessingData(new PostProcessingData
+                {
+                    PageNumber = data.PageNumber, PageSide = data.PageSide, Barcode = data.Barcode
+                }, true);
+            return new PageComparison(source.Clone(), processed, text, alignedBytes, originalFit, processedFit);
         }
         finally
         {
-            try { folder.Delete(true); }
-            catch (IOException) { /* NAPS2 also clears the session temp folder at exit. */ }
+            image.Dispose();
         }
     }
 
@@ -102,43 +106,17 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
 
     private static ScanText ReadText(IMemoryImage image, byte[]? aligned = null)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(Paths.Temp, Path.GetRandomFileName()));
-        string FileInJob(string name) => Path.Combine(folder.FullName, name);
         try
         {
             var scale = Math.Min(1, 3600d / Math.Max(image.Width, image.Height));
-            using (var textImage = image.Clone().PerformTransform(new ScaleTransform(scale)))
-                textImage.Save(FileInJob("page.png"), ImageFileFormat.Png);
-            if (aligned != null && scale == 1)
-                File.WriteAllBytes(FileInJob("aligned.png"), aligned);
-            var exe = Path.Combine(AppContext.BaseDirectory, "_win64", "tesseract.exe");
-            Run(Path.Combine(Root, "runtime", "python.exe"), Path.Combine(Root, "markdown_ocr.py"),
-                folder.FullName, exe);
-            return new ScanText(File.ReadAllText(FileInJob("ocr.md")).Trim());
+            using var scaled = scale < 1 ? image.Clone().PerformTransform(new ScaleTransform(scale)) : null;
+            using var page = (scaled ?? image).SaveToMemoryStream(ImageFileFormat.Bmp);
+            var result = Ocr.Run(page.ToArray(), scale == 1 ? aligned ?? [] : []);
+            return new ScanText(Encoding.UTF8.GetString(result[0]).Trim());
         }
         catch (Exception ex)
         {
             return new ScanText("", "OCR unavailable. " + ex.Message);
         }
-        finally
-        {
-            try { folder.Delete(true); }
-            catch (IOException) { }
-        }
-    }
-
-    private static void Run(string exe, params string[] args)
-    {
-        var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
-        foreach (var arg in args) info.ArgumentList.Add(arg);
-        using var process = Process.Start(info)!;
-        var errors = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(120000))
-        {
-            process.Kill(true);
-            throw new TimeoutException(Path.GetFileName(exe) + " timed out.");
-        }
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException(errors.GetAwaiter().GetResult().Trim());
     }
 }

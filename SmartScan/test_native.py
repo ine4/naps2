@@ -2,6 +2,9 @@
 import ctypes as ct
 from pathlib import Path
 import unittest
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+import native_ops
 
 import cv2 as cv
 import numpy as np
@@ -16,6 +19,24 @@ class NativePixels(unittest.TestCase):
         cls.dll.scan_png.argtypes = [ct.c_void_p, *([ct.c_uint32]*6), ct.POINTER(ct.c_size_t)]
         cls.dll.scan_free.restype = None
         cls.dll.scan_free.argtypes = [ct.c_void_p, ct.c_size_t]
+
+        cls.dll.scan_shadow.argtypes = [ct.c_void_p]*3 + [ct.c_size_t]
+        cls.dll.scan_markdown.argtypes = [ct.c_char_p, ct.c_size_t, ct.POINTER(ct.c_size_t)]
+        cls.dll.scan_markdown.restype = ct.c_void_p
+        native_ops.dll = cls.dll
+
+    def test_shadow(self):
+        light = np.repeat(np.arange(155,256,dtype=np.uint8)[:,None],256,axis=1)
+        image = np.tile(np.arange(256,dtype=np.uint8)[None,:,None], (101,1,3))
+        expected = cv.divide(image, cv.cvtColor(light, cv.COLOR_GRAY2BGR), scale=249)
+        np.testing.assert_array_equal(native_ops.shadow(image, light), expected)
+
+    def test_layout(self):
+        from test_process import MarkdownTests
+        self.assertIsNotNone(native_ops.markdown("header", [], []))
+        for name in unittest.defaultTestLoader.getTestCaseNames(MarkdownTests):
+            with self.subTest(name=name):
+                getattr(MarkdownTests(name), name)()
 
     def encode(self, image, w, h):
         size = ct.c_size_t()
