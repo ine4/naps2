@@ -8,6 +8,12 @@ Double-click a thumbnail for an in-window comparison. With cleanup off, opening 
 
 Both versions are retained for the open page only. Undo supports switching. Auto-save profiles process before saving and still honor clear-after-save. Manual edits are separate from the two snapshots. The main desktop skips automatic cropping. The separate Batch Scan window and console retain their own profile controls.
 
+## Review and table export
+
+Scroll over either image to zoom both previews around the pointer. Drag to pan both. Fit or a middle click resets the view. Zoom does not change the saved scan.
+
+Switch the OCR panel to Markdown to copy the reconstructed page or choose Save .md for a per-page file. The local worker uses OpenCV line masks and Tesseract TSV word coordinates. It detects ruled tables and estimates borderless tables when at least three consecutive rows have consistent column positions. The first row is the header. Check numbers and complex layouts against the scan. Merged cells, uncertain text and multi-column reading order can be incorrect. The [example](table-example.md) was saved from the processed NAPS2 autocrop_table.jpg fixture.
+
 ## Build from the repository root
 
 Use Windows x64, PowerShell 7, a Python installation with pip for setup, and the .NET 11 SDK.

@@ -3,11 +3,13 @@ using NAPS2.Scan;
 
 namespace NAPS2.Images;
 
-public sealed class PageComparison(ProcessedImage original, ProcessedImage processed, string text) : IDisposable
+public sealed record ScanText(string Plain, string Markdown);
+
+public sealed class PageComparison(ProcessedImage original, ProcessedImage processed, ScanText text) : IDisposable
 {
     public ProcessedImage Original { get; } = original;
     public ProcessedImage Processed { get; } = processed;
-    public string Text { get; } = text;
+    public ScanText Text { get; } = text;
     public bool UseProcessed { get; set; }
 
     public void Dispose()
@@ -61,28 +63,41 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
         }
     }
 
-    public static string ReadOriginal(ProcessedImage source)
+    public static ScanText ReadOriginal(ProcessedImage source)
     {
         using var image = source.Render();
         return ReadText(image);
     }
 
-    private static string ReadText(IMemoryImage image)
+    private static ScanText ReadText(IMemoryImage image)
     {
         var folder = Directory.CreateDirectory(Path.Combine(Paths.Temp, Path.GetRandomFileName()));
         string FileInJob(string name) => Path.Combine(folder.FullName, name);
         try
         {
-            var scale = Math.Min(1, 2400d / Math.Max(image.Width, image.Height));
+            var scale = Math.Min(1, 3600d / Math.Max(image.Width, image.Height));
             using (var textImage = image.Clone().PerformTransform(new ScaleTransform(scale)))
                 textImage.Save(FileInJob("page.png"), ImageFileFormat.Png);
-            Run(Path.Combine(AppContext.BaseDirectory, "_win64", "tesseract.exe"),
-                FileInJob("page.png"), FileInJob("ocr"), "--tessdata-dir", Path.Combine(Root, "runtime"), "-l", "eng");
-            return File.ReadAllText(FileInJob("ocr.txt")).Trim();
+            var exe = Path.Combine(AppContext.BaseDirectory, "_win64", "tesseract.exe");
+            try
+            {
+                Run(Path.Combine(Root, "runtime", "python.exe"), Path.Combine(Root, "markdown_ocr.py"),
+                    folder.FullName, exe);
+                var plain = File.ReadAllText(FileInJob("ocr.txt")).Trim();
+                var markdown = File.ReadAllText(FileInJob("ocr.md")).Trim();
+                return new ScanText(plain, markdown.Length == 0 ? plain : markdown);
+            }
+            catch (Exception)
+            {
+                // Keep plain OCR usable if layout analysis is unavailable.
+                Run(exe, FileInJob("page.png"), FileInJob("ocr"), "--tessdata-dir",
+                    Path.Combine(Root, "runtime"), "-l", "eng");
+                return new ScanText(File.ReadAllText(FileInJob("ocr.txt")).Trim(), "");
+            }
         }
         catch (Exception ex)
         {
-            return "OCR unavailable. " + ex.Message;
+            return new ScanText("OCR unavailable. " + ex.Message, "");
         }
         finally
         {

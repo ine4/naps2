@@ -19,7 +19,7 @@ public class UiImage : IDisposable
     public bool KeepOriginal { get; set; }
     public Task? Processing { get; set; }
     public bool IsProcessing => Processing is { IsCompleted: false };
-    public string? OriginalText { get; set; }
+    public ScanText? OriginalText { get; set; }
     public string? ProcessingError { get; set; }
     public PageComparison? Comparison { get; set; }
 

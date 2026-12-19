@@ -138,7 +138,7 @@ public class WinFormsDesktopForm : DesktopForm
                 if (page.OriginalText == null && !page.IsDisposed)
                 {
                     try { page.OriginalText = await Task.Run(() => PageComparison.ReadOriginal(source)); }
-                    catch (Exception error) { page.OriginalText = error.Message; }
+                    catch (Exception error) { page.ProcessingError = error.Message; }
                 }
             }
             finally

@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from process import flatten, orient, perspective
+from markdown_ocr import detect_grids, layout, table
 
 
 class ProcessingTests(unittest.TestCase):
@@ -35,6 +36,24 @@ class ProcessingTests(unittest.TestCase):
         result = flatten(curve)
         self.assertIsNot(result, curve)
         self.assertEqual(result.shape, page.shape)
+
+
+class MarkdownTests(unittest.TestCase):
+    def test_grid_shape(self):
+        path = Path(__file__).parents[1] / "NAPS2.Sdk.Tests/Resources/autocrop_table.jpg"
+        grids = detect_grids(cv.imread(str(path), cv.IMREAD_GRAYSCALE))
+        self.assertEqual([(len(x)-1, len(y)-1) for x, y in grids], [(10, 8)])
+
+    def test_empty_cells_and_pipe(self):
+        words = [(20, 10, "A"), (120, 10, "B"), (220, 10, "C"), (20, 60, "1"), (220, 60, "x|y")]
+        tsv = "header" + "".join(f"\n5\t1\t1\t1\t{y}\t1\t{x}\t{y}\t15\t12\t95\t{v}" for x,y,v in words)
+        result = layout(tsv, [([0,100,200,300], [0,50,100])])
+        self.assertEqual(result.splitlines()[-1], r"| 1   |     | x\|y |")
+
+    def test_aligned_borderless(self):
+        tsv = "header" + "".join(f"\n5\t1\t1\t1\t{y}\t1\t{x}\t{y}\t15\t12\t95\t{v}"
+                               for y in [10,30,50] for x,v in [(15,"a"), (100,"b")])
+        self.assertEqual(layout(tsv, []), table([["a", "b"]]*3))
 
 
 if __name__ == "__main__":

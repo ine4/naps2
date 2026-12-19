@@ -7,8 +7,15 @@ namespace NAPS2.EtoForms.Ui;
 
 internal sealed class ScanReviewOverlay : UserControl
 {
-    private readonly PictureBox _left = Preview();
-    private readonly PictureBox _right = Preview();
+    private readonly ReviewViewport _view = new();
+    private readonly ScanPreview _left;
+    private readonly ScanPreview _right;
+    private readonly Font _codeFont = new("Consolas", 9);
+    private readonly Button _fit = Choice("Fit");
+    private readonly Button _format = Choice("Markdown");
+    private readonly Button _save = Choice("Save .md");
+    private ScanText? _ocr;
+    private bool _markdown;
     private readonly Label _original = Heading("Original");
     private readonly Label _processed = Heading("Processed");
     private readonly Label _number = Heading("");
@@ -27,6 +34,21 @@ internal sealed class ScanReviewOverlay : UserControl
     };
     public ScanReviewOverlay(UiImageList pages, Func<UiImage, Task> prepare, Action<UiImage, bool> select)
     {
+        _left = new ScanPreview(_view);
+        _right = new ScanPreview(_view);
+        _view.Changed += () => _fit.Text = _view.Zoom == 1 ? "Fit" : $"{_view.Zoom:0.#}×  ·  Fit";
+        _fit.Enabled = true;
+        var tips = new ToolTip();
+        tips.SetToolTip(_left, "Scroll to zoom · Drag to pan · Click to keep original");
+        tips.SetToolTip(_right, "Scroll to zoom · Drag to pan · Click to keep processed");
+        Disposed += (_, _) => tips.Dispose();
+        _fit.Click += (_, _) => _view.Reset();
+        _format.Click += (_, _) =>
+        {
+            _markdown = !_markdown;
+            if (_ocr != null) ShowText(_ocr);
+        };
+        _save.Click += (_, _) => SaveMarkdown();
         _pages = pages;
         _prepare = prepare;
         _select = select;
@@ -44,12 +66,12 @@ internal sealed class ScanReviewOverlay : UserControl
             BackColor = Color.FromArgb(40, 44, 50)
         };
         foreach (var width in new[] { 38, 38, 24 }) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Font.Height * 2.6f));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.Controls.Add(_original, 0, 0);
-        grid.Controls.Add(_processed, 1, 0);
-        grid.Controls.Add(Heading("OCR text"), 2, 0);
+        grid.Controls.Add(Header(_processed, _fit), 1, 0);
+        grid.Controls.Add(Header(Heading("OCR"), _format), 2, 0);
         grid.Controls.Add(_left, 0, 1);
         grid.Controls.Add(_right, 1, 1);
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(12) };
@@ -65,13 +87,13 @@ internal sealed class ScanReviewOverlay : UserControl
         nav.Controls.Add(_next, 2, 0);
         grid.Controls.Add(nav, 0, 2);
         grid.SetColumnSpan(nav, 2);
-        grid.Controls.Add(_copy, 2, 2);
+        grid.Controls.Add(Header(_copy, _save), 2, 2);
         Controls.Add(grid);
         _previous.Click += (_, _) => MovePage(-1);
         _next.Click += (_, _) => MovePage(1);
-        _left.Click += (_, _) => Choose(false);
-        _right.Click += (_, _) => Choose(true);
-        _text.MouseUp += (_, _) => _copy.Text = _text.SelectionLength > 0 ? "Copy selection" : "Copy text";
+        _left.SelectedPage += () => Choose(false);
+        _right.SelectedPage += () => Choose(true);
+        _text.MouseUp += (_, _) => _copy.Text = _text.SelectionLength > 0 ? "Copy selection" : _markdown ? "Copy .md" : "Copy text";
         _text.DoubleClick += (_, _) =>
         {
             if (_text.SelectionLength > 0 && _copy.Enabled) CopyText();
@@ -79,6 +101,7 @@ internal sealed class ScanReviewOverlay : UserControl
         _copy.Click += (_, _) => CopyText();
         Disposed += (_, _) =>
         {
+            _codeFont.Dispose();
             BackgroundImage?.Dispose();
             _left.Image?.Dispose();
             _right.Image?.Dispose();
@@ -127,6 +150,9 @@ internal sealed class ScanReviewOverlay : UserControl
     {
         var generation = ++_generation;
         _page = page;
+        _view.Reset();
+        _ocr = null;
+        _save.Enabled = _format.Enabled = false;
         var index = _pages.Images.IndexOf(page);
         _number.Text = $"Page {index + 1} of {_pages.Images.Count}";
         _previous.Visible = _next.Visible = _pages.Images.Count > 1;
@@ -163,7 +189,7 @@ internal sealed class ScanReviewOverlay : UserControl
             _original.Text = pair?.UseProcessed == true ? "Original" : "Original   ✓";
             _processed.Text = pair == null ? "Cleanup unavailable" : pair.UseProcessed ? "Processed   ✓" : "Processed";
             ShowText((pair?.UseProcessed == true ? pair.Text : page.OriginalText)
-                ?? pair?.Text ?? page.ProcessingError ?? "");
+                ?? pair?.Text ?? new ScanText(page.ProcessingError ?? "", ""));
         }
         catch (Exception ex)
         {
@@ -171,8 +197,43 @@ internal sealed class ScanReviewOverlay : UserControl
         }
     }
 
-    private void ShowText(string text)
+    private static TableLayoutPanel Header(Control left, Button right)
     {
+        var row = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        right.Margin = left.Margin;
+        row.Controls.Add(left, 0, 0);
+        row.Controls.Add(right, 1, 0);
+        return row;
+    }
+
+    private void SaveMarkdown()
+    {
+        if (_page == null || _ocr == null) return;
+        using var dialog = new SaveFileDialog
+        {
+            Filter = "Markdown (*.md)|*.md", DefaultExt = "md", FileName = $"Scan-{_pages.Images.IndexOf(_page)+1}.md"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        try { File.WriteAllText(dialog.FileName, _ocr.Markdown); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, ex.Message, "Could not save Markdown");
+        }
+    }
+
+    private void ShowText(ScanText result)
+    {
+        _ocr = result;
+        _format.Enabled = _save.Enabled = result.Markdown.Length > 0;
+        var markdown = _markdown && _format.Enabled;
+        _format.Text = markdown ? "Plain text" : "Markdown";
+        _copy.Text = markdown ? "Copy .md" : "Copy text";
+        _text.Font = markdown ? _codeFont : Font;
+        _text.WordWrap = !markdown;
+        _text.ScrollBars = markdown ? ScrollBars.Both : ScrollBars.Vertical;
+        var text = markdown ? result.Markdown : result.Plain;
         _text.Text = text.Length == 0 ? "No text detected." : text.ReplaceLineEndings();
         _text.Select(0, 0);
         _copy.Enabled = text.Length > 0 && !text.StartsWith("OCR unavailable.");
@@ -201,21 +262,15 @@ internal sealed class ScanReviewOverlay : UserControl
     private static Bitmap Render(ProcessedImage source)
     {
         using var image = source.Render();
-        using var stream = image.SaveToMemoryStream(ImageFileFormat.Jpeg);
+        using var stream = image.SaveToMemoryStream(ImageFileFormat.Bmp);
         stream.Position = 0;
         using var bitmap = new Bitmap(stream);
-        var factor = Math.Min(1, 1800d / Math.Max(bitmap.Width, bitmap.Height));
-        return new Bitmap(bitmap, Math.Max(1, (int)(bitmap.Width * factor)), Math.Max(1, (int)(bitmap.Height * factor)));
+        return new Bitmap(bitmap);
     }
 
     private static Label Heading(string text) => new()
     {
         Font = new Font("Segoe UI Semibold", 10), AutoSize = true, Padding = new Padding(0, 6, 0, 12), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Text = text, AutoEllipsis = true
-    };
-
-    private static PictureBox Preview() => new()
-    {
-        Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Cursor = Cursors.Hand, BackColor = Color.FromArgb(221, 227, 234)
     };
 
     private static Button Choice(string text) => new()

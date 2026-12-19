@@ -50,6 +50,7 @@
     </ContentWithTargetPath>
   </ItemGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and Exists('../SmartScan/runtime/python.exe')">
+    <Content Include="../SmartScan/markdown_ocr.py" Link="SmartScan/markdown_ocr.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../SmartScan/process.py" Link="SmartScan/process.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../SmartScan/runtime/**/*" Exclude="../SmartScan/runtime/python.zip;../SmartScan/runtime/**/__pycache__/**">
       <Link>SmartScan/runtime/%(RecursiveDir)%(Filename)%(Extension)</Link>
