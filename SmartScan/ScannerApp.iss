@@ -1,4 +1,4 @@
-#define Version "1.1.0"
+#define Version "1.1.1"
 #define Repo "https://github.com/ine4/naps2"
 [Setup]
 AppId=ine4.ScannerApp
