@@ -53,12 +53,29 @@ internal static class NativeScanPixels
                 (IntPtr)coefficients, angles.Length, (IntPtr)output, scores.Length) == 1;
     }
 
-    internal static IMemoryImage? TryCorrect(IMemoryImage image)
+    internal static IMemoryImage CorrectDocument(IMemoryImage image)
     {
-        if (Corrector == null || Environment.GetEnvironmentVariable("NAPS2_DISABLE_RUST") == "1") return null;
         var histogram = new WhiteBlackPointPreOp(CorrectionMode.Document);
         histogram.Perform(image);
-        var calibration = new WhiteBlackPointOp(histogram);
+        var calibration = new WhiteBlackPointOp(histogram, preserveStrokes: true);
+        if (TryCorrect(image, calibration) is { } native) return native;
+        calibration.Perform(image);
+        var result = image.CopyBlank();
+        try
+        {
+            new BilateralFilterOp().Perform(image, result);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
+    }
+
+    private static IMemoryImage? TryCorrect(IMemoryImage image, WhiteBlackPointOp calibration)
+    {
+        if (Corrector == null || Environment.GetEnvironmentVariable("NAPS2_DISABLE_RUST") == "1") return null;
         if (calibration.DocumentCurves is not { Length: 1024 } curves ||
             calibration.ChromaScales is { Length: not 256 }) return null;
         var output = image.CopyBlank();

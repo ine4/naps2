@@ -36,7 +36,7 @@
 
     <ProjectReference Include="..\NAPS2.Lib.WinForms\NAPS2.Lib.WinForms.csproj" />
 
-    <ProjectReference Include="..\NAPS2.App.Console\NAPS2.App.Console.csproj"
+    <ProjectReference Condition="'$(SmartScanCli)' != 'true'" Include="..\NAPS2.App.Console\NAPS2.App.Console.csproj"
                       ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true"
                       SetTargetFramework="TargetFramework=net462" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained"
                       OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
@@ -59,6 +59,15 @@
       <Link>SmartScan/runtime/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+  </ItemGroup>
+  <PropertyGroup Condition="'$(SmartScanCli)' == 'true'">
+    <AssemblyName>smartscan</AssemblyName>
+    <StartupObject>NAPS2.SmartScanCli</StartupObject>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SmartScanCli)' == 'true'">
+    <Compile Include="../SmartScan/SmartScanCli.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(ScanBenchmark)' == 'true'">
     <StartupObject>NAPS2.ScanBenchmark</StartupObject>

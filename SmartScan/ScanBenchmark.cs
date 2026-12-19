@@ -44,14 +44,15 @@ internal static class ScanBenchmark
             throw new InvalidOperationException("Native library unavailable or unsupported image layout");
         if (native.GetField("Scorer", flags)!.GetValue(null) == null)
             throw new InvalidOperationException("Missing native deskew support");
-        var correct = native.GetMethod("TryCorrect", flags)!.CreateDelegate<Func<IMemoryImage, IMemoryImage?>>();
+        if (native.GetField("Corrector", flags)!.GetValue(null) == null)
+            throw new InvalidOperationException("Missing native correction support");
+        var correct = native.GetMethod("CorrectDocument", flags)!.CreateDelegate<Func<IMemoryImage, IMemoryImage>>();
         byte[]? expected = null;
         foreach (var rust in Modes(int.Parse(args[1]) + 1))
         {
             using var input = source.Clone();
             var timer = Stopwatch.StartNew();
-            using var result = rust ? correct(input) ?? throw new Exception("Rust correction unavailable")
-                : input.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
+            using var result = correct(input);
             timer.Stop();
             using var bmp = result.SaveToMemoryStream(ImageFileFormat.Bmp);
             var bytes = bmp.ToArray();

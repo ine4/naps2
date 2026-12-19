@@ -75,12 +75,9 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
             bool useRawTable = Math.Abs(skew) < 0.2 && Math.Max(raw.Width, raw.Height) <= 3600;
             using var aligned = raw.PerformTransform(deskew);
             var alignedBytes = AlignedPng(aligned);
-            if (NativeScanPixels.TryCorrect(image) is { } corrected)
-            {
-                image.Dispose();
-                image = corrected;
-            }
-            else image = image.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
+            var corrected = NativeScanPixels.CorrectDocument(image);
+            image.Dispose();
+            image = corrected;
             var text = ReadText(image, useRawTable ? buffers[1] : alignedBytes);
             var originalFit = FitPreview(aligned);
             var processedFit = FitPreview(image);
