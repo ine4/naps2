@@ -50,12 +50,21 @@
     </ContentWithTargetPath>
   </ItemGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and Exists('../SmartScan/runtime/python.exe')">
+    <Content Include="../SmartScan/native/target/release/scan_pixels.dll" Condition="Exists('../SmartScan/native/target/release/scan_pixels.dll')" Link="SmartScan/scan_pixels.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../SmartScan/markdown_ocr.py" Link="SmartScan/markdown_ocr.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../SmartScan/process.py" Link="SmartScan/process.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../SmartScan/runtime/**/*" Exclude="../SmartScan/runtime/python.zip;../SmartScan/runtime/**/__pycache__/**">
       <Link>SmartScan/runtime/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+  </ItemGroup>
+  <PropertyGroup Condition="'$(ScanBenchmark)' == 'true'">
+    <StartupObject>NAPS2.ScanBenchmark</StartupObject>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ScanBenchmark)' == 'true'">
+    <Compile Include="../SmartScan/ScanBenchmark.cs" />
   </ItemGroup>
   <Target Name="ScannerAppHost" AfterTargets="Build" Condition="'$(RuntimeIdentifier)' == 'win-x64' and Exists('$(TargetDir)NAPS2.exe')">
     <Copy SourceFiles="$(TargetDir)NAPS2.exe" DestinationFiles="$(TargetDir)ScannerApp.exe" SkipUnchangedFiles="true" />

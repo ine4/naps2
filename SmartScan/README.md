@@ -22,6 +22,7 @@ Use Windows x64, PowerShell 7, a Python installation with pip for setup, and the
 
 ```powershell
 ./SmartScan/setup.ps1
+cargo build --locked --release --manifest-path SmartScan/native/Cargo.toml
 dotnet build NAPS2.App.WinForms -r win-x64
 ./NAPS2.App.WinForms/bin/Debug/net11.0-windows/win-x64/NAPS2.exe
 ```
@@ -32,6 +33,23 @@ To list ScannerApp under Windows Open with for PDF, JPEG, PNG, BMP and TIFF file
 
 ```powershell
 ./SmartScan/register-open-with.ps1 -Executable ./NAPS2.App.WinForms/bin/Debug/net11.0-windows/win-x64/ScannerApp.exe
+```
+
+## Rust acceleration
+
+Build the native library before the Windows app. The default Cargo command assumes a Windows x64 Rust toolchain and linker. On a station without MSVC, install the GNU toolchain with `rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal` and use `cargo +stable-x86_64-pc-windows-gnu` in place of `cargo`.
+
+SmartScan loads scan_pixels.dll from its own directory on first use. It parallelizes line voting for deskew, compresses the aligned page with [png](https://github.com/image-rs/image-png), and uses [fast_image_resize](https://github.com/Cykooz/fast_image_resize) for fit previews. The SDK still computes the angle from the histogram. Only the small display previews use the new resampling filter. PNG metadata matches the sRGB and gamma settings used by Windows for OCR. The original path remains available for unsupported layouts, builds without the library, and sessions launched with `NAPS2_DISABLE_RUST=1`.
+
+### Compare the two paths
+
+Use a separate output directory for the console benchmark. Give it a local 24-bit RGB image. The first integer specifies timed pairs after one warmup pair per operation. The optional second integer specifies complete page processing pairs including OCR, excluding scanner acquisition and file import. Each pair swaps order relative to the previous pair. Times are milliseconds. False selects the original implementation and True selects Rust. The runner checks skew, decoded full-size pixels, preview dimensions and Markdown equality and reports preview differences. It prints no recognized text.
+
+```powershell
+cargo test --release --locked --manifest-path SmartScan/native/Cargo.toml
+./SmartScan/runtime/python.exe SmartScan/test_native.py
+dotnet build NAPS2.App.WinForms -r win-x64 -c Release -p:ScanBenchmark=true -p:BaseOutputPath=bin/RustBench/
+./NAPS2.App.WinForms/bin/RustBench/Release/net11.0-windows/win-x64/NAPS2.exe NAPS2.Sdk.Tests/Resources/autocrop_table.jpg 6 3
 ```
 
 ## Components and limitations

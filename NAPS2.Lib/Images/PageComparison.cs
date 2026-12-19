@@ -19,9 +19,20 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
     private static byte[] FitPreview(IMemoryImage source)
     {
         var scale = Math.Min(1, 1440d / Math.Max(source.Width, source.Height));
+        if (NativeScanPixels.TryPng(source, scale) is { } native) return native;
         using var fit = source.Clone().PerformTransform(new ScaleTransform(scale));
         using var bytes = fit.SaveToMemoryStream(ImageFileFormat.Png);
         return bytes.ToArray();
+    }
+
+    private static double SkewAngle(IMemoryImage image) =>
+        Deskewer.GetSkewAngle(image, NativeScanPixels.TryScore);
+
+    private static byte[] AlignedPng(IMemoryImage image)
+    {
+        if (NativeScanPixels.TryPng(image, 1) is { } native) return native;
+        using var png = image.SaveToMemoryStream(ImageFileFormat.Png);
+        return png.ToArray();
     }
 
     public ScanText Text { get; } = text;
@@ -55,12 +66,11 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
             try
             {
                 image.SetResolution(dpiX, dpiY);
-                var deskew = Deskewer.GetDeskewTransform(image);
+                var deskew = new RotationTransform(-SkewAngle(image));
                 image = image.PerformTransform(deskew);
                 using var aligned = context.ImageContext.Load(FileInJob("aligned.png")).PerformTransform(deskew);
-                using var preview = aligned.SaveToMemoryStream(ImageFileFormat.Png);
+                var alignedBytes = AlignedPng(aligned);
                 image = image.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
-                var alignedBytes = preview.ToArray();
                 var text = ReadText(image, alignedBytes);
                 var originalFit = FitPreview(aligned);
                 var processedFit = FitPreview(image);
