@@ -14,7 +14,7 @@ public class DesktopImagesController
     /// This keeps images from the same source together, even if multiple sources are providing images at the same time.
     /// </summary>
     /// <returns></returns>
-    public Action<ProcessedImage> ReceiveScannedImage()
+    public Action<ProcessedImage> ReceiveScannedImage(Action<UiImage>? initialize = null)
     {
         var lockObj = new object();
         UiImage? last = null;
@@ -23,6 +23,7 @@ public class DesktopImagesController
             lock (lockObj)
             {
                 var uiImage = new UiImage(scannedImage);
+                initialize?.Invoke(uiImage);
                 var shouldSelect = !_imageList.Selection.Any();
                 _imageList.Mutate(new ImageListMutation.InsertAfter(uiImage, last), isPassiveInteraction: true);
                 if (shouldSelect)

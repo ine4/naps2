@@ -151,13 +151,35 @@ public class DesktopScanController : IDesktopScanController
 
     private async Task DoScan(ScanProfile profile)
     {
-        var images =
-            _scanPerformer.PerformScan(profile, DefaultScanParams(), _desktopFormProvider.DesktopForm.NativeHandle);
-        var imageCallback = _desktopImagesController.ReceiveScannedImage();
-        await foreach (var image in images)
+        var form = _desktopFormProvider.DesktopForm;
+        var parameters = DefaultScanParams();
+        var reviews = new System.Collections.Concurrent.ConcurrentQueue<PageComparison?>();
+        if (form.ReviewScan != null)
         {
-            imageCallback(image);
+            parameters.OcrParams = null;
+            parameters.ReviewPage = raw => Invoker.Current.InvokeGet(() =>
+            {
+                var comparison = form.ReviewScan(raw);
+                reviews.Enqueue(comparison);
+                if (comparison is not { UseProcessed: true }) return raw;
+                raw.Dispose();
+                return comparison.Processed.Clone();
+            });
         }
-        _desktopFormProvider.DesktopForm.BringToFront();
+        var receive = _desktopImagesController.ReceiveScannedImage(page =>
+        {
+            if (reviews.TryDequeue(out var comparison)) page.Comparison = comparison;
+        });
+        try
+        {
+            await foreach (var image in _scanPerformer.PerformScan(profile, parameters, form.NativeHandle))
+                receive(image);
+        }
+        finally
+        {
+            // Auto-save profiles can intentionally omit pages from the desktop.
+            foreach (var review in reviews) review?.Dispose();
+        }
+        form.BringToFront();
     }
 }

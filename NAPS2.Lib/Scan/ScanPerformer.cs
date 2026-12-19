@@ -141,6 +141,10 @@ internal class ScanPerformer : IScanPerformer
 
         var images = controller.Scan(options, op.CancelToken);
 
+        if (scanParams.ReviewPage is { } review)
+        {
+            images = ReviewAfterAcquisition(images, review);
+        }
         if (autoSaveSettings != null)
         {
             images = _autoSaver.Save(autoSaveSettings, images);
@@ -169,6 +173,27 @@ internal class ScanPerformer : IScanPerformer
                     BitDepth = scanProfile.BitDepth.Description()
                 });
             }
+        }
+    }
+
+    // Drain the scanner before opening dialogs, including the modal scan progress window.
+    private static async IAsyncEnumerable<ProcessedImage> ReviewAfterAcquisition(
+        IAsyncEnumerable<ProcessedImage> source, Func<ProcessedImage, ProcessedImage> review)
+    {
+        var pending = new Queue<ProcessedImage>();
+        try
+        {
+            await foreach (var page in source) pending.Enqueue(page);
+            while (pending.TryPeek(out var page))
+            {
+                var chosen = review(page);
+                pending.Dequeue();
+                yield return chosen;
+            }
+        }
+        finally
+        {
+            foreach (var page in pending) page.Dispose();
         }
     }
 
@@ -321,9 +346,9 @@ internal class ScanPerformer : IScanPerformer
             Contrast = scanProfile.Contrast,
             Dpi = scanProfile.Resolution.Dpi,
             Quality = scanProfile.Quality,
-            AutoDeskew = scanProfile.AutoDeskew,
-            AutoCrop = scanProfile.AutoCrop,
-            CorrectionMode = scanProfile.DocumentCorrection ? CorrectionMode.Document : CorrectionMode.None,
+            AutoDeskew = scanParams.ReviewPage == null && scanProfile.AutoDeskew,
+            AutoCrop = scanParams.ReviewPage == null && scanProfile.AutoCrop,
+            CorrectionMode = scanParams.ReviewPage == null && scanProfile.DocumentCorrection ? CorrectionMode.Document : CorrectionMode.None,
             RotateDegrees = scanProfile.RotateDegrees,
             BitDepth = scanProfile.BitDepth.ToBitDepth(),
             DialogParent = dialogParent,

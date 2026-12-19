@@ -16,6 +16,8 @@ public class UiImage : IDisposable
     private CancellationTokenSource? _staleThumbnailCts;
     private bool _saved;
 
+    public PageComparison? Comparison { get; set; }
+
     public UiImage(ProcessedImage image, bool useThumbnail = true)
     {
         _processedImage = image;
@@ -71,6 +73,7 @@ public class UiImage : IDisposable
                 return;
             }
             IsDisposed = true;
+            Comparison?.Dispose();
             _processedImage.Dispose();
             EditorSessions.DisposeAll();
 

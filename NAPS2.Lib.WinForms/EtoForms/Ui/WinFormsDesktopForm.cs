@@ -25,6 +25,7 @@ public class WinFormsDesktopForm : DesktopForm
     private WF.ToolStripContainer _container = null!;
 
     public WinFormsDesktopForm(
+        ScanningContext context,
         Naps2Config config,
         DesktopKeyboardShortcuts keyboardShortcuts,
         NotificationManager notificationManager,
@@ -52,12 +53,54 @@ public class WinFormsDesktopForm : DesktopForm
     {
         _form = this.ToNative();
         _form.FormClosing += OnFormClosing;
+        if (File.Exists(Path.Combine(PageComparison.Root, "process.py")))
+        {
+            ReviewScan = source =>
+            {
+                using var dialog = new ScanReviewForm(context, source, null);
+                dialog.ShowDialog(_form);
+                return dialog.Comparison;
+            };
+            ReviewExisting = page =>
+            {
+                using var source = page.GetClonedImage();
+                var current = page.Comparison?.UseProcessed ?? false;
+                using var dialog = new ScanReviewForm(context, source, page.Comparison);
+                var result = dialog.ShowDialog(_form);
+                page.Comparison = dialog.Comparison;
+                if (result == WF.DialogResult.OK && page.Comparison is { } pair && current != pair.UseProcessed)
+                {
+                    var change = new VersionChange(page, pair, current, source.TransformState, source.Metadata);
+                    ImageList.PushUndoElement(change);
+                    change.ApplyRedo();
+                }
+            };
+        }
 
         // TODO: Remove this if https://github.com/picoe/Eto/issues/2601 is fixed
         NativeListView.KeyDown += (_, e) => OnKeyDown(new KeyEventArgs(e.KeyData.ToEto(), KeyEventType.KeyDown));
 
         Load += (_, _) => colorScheme.ColorSchemeChanged += ColorSchemeChanged;
         UnLoad += (_, _) => colorScheme.ColorSchemeChanged -= ColorSchemeChanged;
+    }
+
+    private sealed class VersionChange(UiImage page, PageComparison pair, bool before,
+        TransformState transforms, ImageMetadata metadata) : IUndoElement
+    {
+        public void ApplyUndo()
+        {
+            if (page.IsDisposed) return;
+            pair.UseProcessed = before;
+            var previous = before ? pair.Processed : pair.Original;
+            page.ReplaceInternalImage(previous.WithTransformState(transforms).WithMetadata(metadata, true));
+        }
+
+        public void ApplyRedo()
+        {
+            if (page.IsDisposed) return;
+            pair.UseProcessed = !before;
+            page.ReplaceInternalImage((before ? pair.Original : pair.Processed).Clone());
+        }
     }
 
     private void ColorSchemeChanged(object? sender, EventArgs e)
