@@ -18,7 +18,7 @@ function Get-ScanDependency($url,$file) {
 }
 Get-ScanDependency 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' 'python.zip'
 Expand-Archive "$d\python.zip" $d -Force
-python -m pip install --disable-pip-version-check --only-binary=:all: --no-compile --target $d --python-version 3.12 --upgrade numpy==2.2.6 opencv-python-headless==4.12.0.88 onnxruntime-directml==1.23.0 tesserocr==2.13.0
+python -m pip install --disable-pip-version-check --only-binary=:all: --no-compile --target $d --python-version 3.12 --upgrade numpy==2.2.6 opencv-python-headless==4.12.0.88 onnxruntime-directml==1.23.0 tesserocr==2.13.0 pillow==13.0.0 pillow-heif==1.9.0
 foreach ($m in 'UVDoc','PP-LCNet_x1_0_doc_ori') {
     Get-ScanDependency "https://huggingface.co/PaddlePaddle/${m}_onnx/resolve/main/inference.onnx" "$m.onnx"
 }

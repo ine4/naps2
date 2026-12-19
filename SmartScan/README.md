@@ -2,11 +2,13 @@
 
 Choose **Pre-process** below Bit depth. On applies cleanup by default. Off keeps the original. Either setting runs local OCR. The choice persists between sessions.
 
+Open HEIC/HEIF, AVIF and JPEG 2000 (.jp2, compatible .jpx) photos offline in the app or with `smartscan process`. ScannerApp imports the primary still at its original pixel dimensions, applies orientation and places transparent areas on white paper. These formats are input only, with a limit of 80 megapixels per photo.
+
 Click **Scan** and pages appear immediately in the desktop. A rotating ring shows the page number while queued or working. An amber exclamation indicates that processing failed and the original was kept. Output commands wait for processing to finish.
 
 Double-click a thumbnail for an in-window comparison. With cleanup off, opening review generates an optional processed preview. Click a page to use that version and advance. Previous and Next browse without changing the choice. Click the dark background or press Escape to exit. Use Select all, select a passage and click Copy selection, or use Copy .md. PDF export uses the chosen image with OCR enabled.
 
-Both versions are retained for the open page only. Undo supports switching. Auto-save profiles process before saving and still honor clear-after-save. Manual edits are separate from the two snapshots. The main desktop skips automatic cropping. The separate Batch Scan window and console retain their own profile controls.
+Both versions are retained for the open page only. Undo supports switching. Auto-save profiles process before saving and still honor clear-after-save. Manual edits are separate from the two snapshots. Auto crop starts off. Its sidebar value persists and applies to new processed pages. In review, drag any edge or corner on the processed pane to refine the crop. The dimmed area shows what will be excluded. The checkbox in review affects only the current page. Unchecking restores the full page and checking again restores your last rectangle. The separate Batch Scan window and console retain their own profile controls.
 
 ## Review and table export
 

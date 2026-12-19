@@ -1,5 +1,6 @@
 """Run with Python 3 after installing smartscan. Never starts the scanner."""
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -23,6 +24,26 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertFalse(json.loads(result.stdout)["ok"])
         self.assertEqual(run("process", "missing.pdf").returncode, 1)
+
+    def test_auto_crop_retains_full_original(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "crop.zip"
+            job = run("process", FIXTURE, "--auto-crop", "-o", output, "--json")
+            self.assertEqual(job.returncode, 0, job.stderr)
+            self.assertEqual(json.loads(job.stdout)["pages"], 1)
+            with zipfile.ZipFile(output) as archive:
+                def dimensions(name):
+                    match = re.search(rb"/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]", archive.read(name))
+                    self.assertIsNotNone(match)
+                    return tuple(map(float, match.groups()))
+
+                width, height = dimensions("original.pdf")
+                self.assertAlmostEqual(width, 612, delta=1)
+                self.assertAlmostEqual(height, 840, delta=1)
+                cropped_width, cropped_height = dimensions("processed.pdf")
+                self.assertTrue(.8 * width < cropped_width < width)
+                self.assertTrue(.3 * height < cropped_height < .5 * height)
+                self.assertIn(b"|", archive.read("markdown/page-0001.md"))
 
     def test_stdio_and_worker(self):
         with tempfile.TemporaryDirectory() as folder:

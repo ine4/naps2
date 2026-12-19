@@ -1,4 +1,4 @@
-#define Version "1.0.0"
+#define Version "1.1.0"
 #define Repo "https://github.com/ine4/naps2"
 [Setup]
 AppId=ine4.ScannerApp
@@ -49,27 +49,27 @@ Root: HKCU; Subkey: "Software\Classes\ScannerApp.Document\shell\open\command"; V
 Root: HKCU; Subkey: "Software\ScannerApp\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "ScannerApp"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\ScannerApp\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Review scans, recognize tables and export Markdown."
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "ScannerApp"; ValueData: "Software\ScannerApp\Capabilities"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "ScannerApp.Document"
-Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".png"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".png"; ValueData: "ScannerApp.Document"
-Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".jpg"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".jpg"; ValueData: "ScannerApp.Document"
-Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".jpeg"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".jpeg"; ValueData: "ScannerApp.Document"
-Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".tif"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\.tif\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".tif"; ValueData: "ScannerApp.Document"
-Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".tiff"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\.tiff\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".tiff"; ValueData: "ScannerApp.Document"
-Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".bmp"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\.bmp\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".bmp"; ValueData: "ScannerApp.Document"
+#sub RegisterType
+Root: HKCU; Subkey: "Software\Classes\Applications\ScannerApp.exe\SupportedTypes"; ValueType: string; ValueName: ".{#Ext}"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.{#Ext}\OpenWithProgids"; ValueType: binary; ValueData: ""; ValueName: "ScannerApp.Document"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\ScannerApp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".{#Ext}"; ValueData: "ScannerApp.Document"
+#endsub
+#define Ext ""
+#expr Ext = "pdf", RegisterType
+#expr Ext = "png", RegisterType
+#expr Ext = "jpg", RegisterType
+#expr Ext = "jpeg", RegisterType
+#expr Ext = "tif", RegisterType
+#expr Ext = "tiff", RegisterType
+#expr Ext = "bmp", RegisterType
+#expr Ext = "heic", RegisterType
+#expr Ext = "heif", RegisterType
+#expr Ext = "avif", RegisterType
+#expr Ext = "jp2", RegisterType
+#expr Ext = "jpx", RegisterType
+#expr Ext = "webp", RegisterType
+#expr Ext = "gif", RegisterType
+#expr Ext = "jxl", RegisterType
 
 [Run]
 Filename: "{app}\ScannerApp.exe"; Description: "Open ScannerApp"; Flags: nowait postinstall skipifsilent

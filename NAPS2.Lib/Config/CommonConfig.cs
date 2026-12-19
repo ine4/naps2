@@ -247,6 +247,9 @@ public class CommonConfig
     public bool SkipScanCleanup { get; set; }
 
     [User]
+    public bool AutoCropReview { get; set; }
+
+    [User]
     public bool SidebarVisible { get; set; }
 
     [User]

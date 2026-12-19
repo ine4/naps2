@@ -7,6 +7,11 @@ namespace NAPS2.Images;
 // directory exclusively; never probe the working directory of a document.
 internal static class NativeScanPixels
 {
+    private delegate int DetectCrop(IntPtr src, int stride, int w, int h, int c, [Out] int[] bounds);
+    private delegate int CopyCrop(IntPtr src, int stride, int w, int h, int c, IntPtr dst, int dstStride,
+        int x, int y, int width, int height);
+    private static readonly DetectCrop? Detector;
+    private static readonly CopyCrop? Copier;
     private delegate IntPtr Encode(IntPtr pixels, int stride, int width, int height, int channels,
         int targetWidth, int targetHeight, out nuint length);
     private delegate int Correct(IntPtr src, IntPtr dst, int stride, int width, int height, int channels,
@@ -31,6 +36,12 @@ internal static class NativeScanPixels
                 Scorer = Marshal.GetDelegateForFunctionPointer<Score>(score);
             if (NativeLibrary.TryGetExport(library, "scan_correct", out var correct))
                 Corrector = Marshal.GetDelegateForFunctionPointer<Correct>(correct);
+            if (NativeLibrary.TryGetExport(library, "scan_detect_crop", out var detect) &&
+                NativeLibrary.TryGetExport(library, "scan_crop", out var crop))
+            {
+                Detector = Marshal.GetDelegateForFunctionPointer<DetectCrop>(detect);
+                Copier = Marshal.GetDelegateForFunctionPointer<CopyCrop>(crop);
+            }
             Encoder = Marshal.GetDelegateForFunctionPointer<Encode>(encode);
             Release = Marshal.GetDelegateForFunctionPointer<Free>(free);
         }
@@ -51,6 +62,42 @@ internal static class NativeScanPixels
         fixed (int* output = scores)
             return Scorer(data.safePtr, data.stride, data.w, data.h, data.bytesPerPixel, margin,
                 (IntPtr)coefficients, angles.Length, (IntPtr)output, scores.Length) == 1;
+    }
+
+    internal static ScanBounds Detect(IMemoryImage image)
+    {
+        var full = new ScanBounds(0, 0, image.Width, image.Height);
+        if (Detector == null || Environment.GetEnvironmentVariable("NAPS2_DISABLE_RUST") == "1") return full;
+        using var read = image.Lock(LockMode.ReadOnly, out var src);
+        var b = new int[4];
+        if (!Supported(src) || Detector(src.safePtr, src.stride, src.w, src.h, src.bytesPerPixel, b) != 1)
+            return full;
+        var result = new ScanBounds(b[0], b[1], b[2], b[3]);
+        return result.Fits(full) ? result : full;
+    }
+
+    internal static IMemoryImage Crop(IMemoryImage image, ScanBounds bounds)
+    {
+        if (!bounds.Fits(new ScanBounds(0, 0, image.Width, image.Height)))
+            throw new ArgumentOutOfRangeException(nameof(bounds));
+        if (Copier != null && Environment.GetEnvironmentVariable("NAPS2_DISABLE_RUST") != "1")
+        {
+            var result = image.ImageContext.Create(bounds.Width, bounds.Height, image.PixelFormat);
+            bool copied = false;
+            try
+            {
+                result.SetResolution(image.HorizontalResolution, image.VerticalResolution);
+                using var read = image.Lock(LockMode.ReadOnly, out var src);
+                using var write = result.Lock(LockMode.WriteOnly, out var dst);
+                copied = Supported(src) && Supported(dst) && src.bytesPerPixel == dst.bytesPerPixel &&
+                    Copier(src.safePtr, src.stride, src.w, src.h, src.bytesPerPixel, dst.safePtr, dst.stride,
+                        bounds.Left, bounds.Top, bounds.Width, bounds.Height) == 1;
+                if (copied) return result;
+            }
+            finally { if (!copied) result.Dispose(); }
+        }
+        return image.Clone().PerformTransform(new CropTransform(bounds.Left, image.Width - bounds.Right,
+            bounds.Top, image.Height - bounds.Bottom));
     }
 
     internal static IMemoryImage CorrectDocument(IMemoryImage image)

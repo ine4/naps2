@@ -2,6 +2,8 @@
 
 **Scan paper or open a PDF, compare the original with a cleaned page, and save searchable PDFs or Markdown.** ScannerApp is a Windows x64 fork of [NAPS2](https://github.com/cyanfish/naps2) with a simplified desktop workflow and a headless command-line tool. English OCR and image processing run locally.
 
+Open HEIC/HEIF, AVIF and JPEG 2000 (.jp2, compatible .jpx) photos offline in the app or with `smartscan process`. ScannerApp imports the primary still at its original pixel dimensions, applies orientation and places transparent areas on white paper. These formats are input only, with a limit of 80 megapixels per photo.
+
 [**Download the Windows x64 installer**](https://github.com/ine4/naps2/releases/latest/download/ScannerApp-Setup-x64.exe) · [Release notes and SHA-256](https://github.com/ine4/naps2/releases/latest) · [CLI guide](SmartScan/CLI.md) · [Build from source](SmartScan/README.md)
 
 ## Install
@@ -15,9 +17,9 @@ Run `ScannerApp-Setup-x64.exe` from the latest release. The installer includes t
 
 ## Scan and review
 
-1. Select your scanner and paper settings. Leave **Pre-process** on for automatic cleanup or turn it off to keep the original. OCR runs either way.
+1. Select your scanner and paper settings. Leave **Pre-process** on for automatic cleanup or turn it off to keep the original. OCR runs either way. Check **Auto crop** to trim blank margins on new processed pages.
 2. Click **Scan**, or right-click an existing PDF or image and choose **Open with → ScannerApp**. Numbered progress rings show which pages are processing.
-3. Double-click a thumbnail to compare the aligned original and processed page. Scroll to zoom, drag to pan both views, and click the version you want. Reopen a page to change the selection.
+3. Double-click a thumbnail to compare the aligned original and processed page. Scroll to zoom, drag to pan both views, and click the version you want. Reopen a page to change the selection. Toggle **Auto crop** for that page, then drag any edge or corner on the right. The full-color region is kept, and the darkened original shows what will be excluded.
 4. Copy Markdown from the review panel or use **Save PDF** or **Save ZIP**. Each save button has a dropdown for image output.
 
 | Output | What you get |
@@ -42,7 +44,7 @@ Use `smartscan process input.pdf` to print Markdown. Add `--json` for automation
 
 ## What changed from upstream
 
-This fork adds local orientation detection, perspective correction, selective book flattening, shadow reduction and gentle text contrast. It keeps the scanner bed in frame. The desktop comparison and CLI share Rust image processing and Markdown reconstruction. ONNX Runtime uses DirectML for supported models with CPU fallback. Tesseract handles English OCR.
+This fork adds local orientation detection, perspective correction, selective book flattening, shadow reduction and gentle text contrast. The original always keeps the full frame. Optional Rust cropping trims the processed version and refreshes its Markdown. The desktop comparison and CLI share Rust image processing and Markdown reconstruction. ONNX Runtime uses DirectML for supported models with CPU fallback. Tesseract handles English OCR.
 
 This is an independent Windows build. For the original cross-platform application, SDK and upstream documentation, visit [NAPS2](https://www.naps2.com/). The [developer guide](SmartScan/README.md) covers dependencies, tests and packaging.
 

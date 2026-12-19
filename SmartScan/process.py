@@ -126,8 +126,29 @@ def geometry(data):
     return cv.imencode(".bmp", result)[1], cv.imencode(".bmp", im)[1]
 
 
+def decode_photo(data):
+    from io import BytesIO
+    from PIL import Image, ImageOps
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener(thumbnails=False, depth_images=False)
+    # Import the primary still only. Flatten alpha onto paper before OCR.
+    with Image.open(BytesIO(data), formats=["HEIF", "AVIF", "JPEG2000"]) as source:
+        if source.width * source.height > 80_000_000:
+            raise ValueError("Photo exceeds 80 megapixels")
+        page = ImageOps.exif_transpose(source)
+        if "A" in page.getbands():
+            paper = Image.new("RGB", page.size, "white")
+            paper.paste(page, mask=page.getchannel("A"))
+            page = paper
+        result = BytesIO()
+        page.convert("RGB").save(result, "BMP", dpi=(300, 300))
+        return result.getvalue()
+
+
 def worker(stage):
-    from markdown_ocr import recognize
+    if stage == "ocr":
+        from markdown_ocr import recognize
     source = sys.stdin.buffer
     # Native libraries may log to stdout. Reserve the original pipe for frames.
     sink = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
@@ -144,6 +165,8 @@ def worker(stage):
         os.environ["NAPS2_DISABLE_RUST"] = "0" if flag[0] else "1"
         if stage == "geometry":
             frames = geometry(read())
+        elif stage == "photo":
+            frames = [decode_photo(read())]
         else:
             frames = [recognize(read(), read(), ROOT.parent.parent / "_win64" / "tesseract.exe").encode()]
         for frame in frames:
