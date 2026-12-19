@@ -12,10 +12,9 @@ internal sealed class ScanReviewOverlay : UserControl
     private readonly ScanPreview _right;
     private readonly Font _codeFont = new("Consolas", 9);
     private readonly Button _fit = Choice("Fit");
-    private readonly Button _format = Choice("Markdown");
+    private readonly Button _selectText = Choice("Select all");
     private readonly Button _save = Choice("Save .md");
     private ScanText? _ocr;
-    private bool _markdown;
     private readonly Label _original = Heading("Original");
     private readonly Label _processed = Heading("Processed");
     private readonly Label _number = Heading("");
@@ -26,7 +25,7 @@ internal sealed class ScanReviewOverlay : UserControl
     private readonly Action<UiImage, bool> _select;
     private UiImage? _page;
     private int _generation;
-    private readonly Button _copy = Choice("Copy text");
+    private readonly Button _copy = Choice("Copy .md");
     private readonly TextBox _text = new()
     {
         Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, ReadOnly = true,
@@ -36,6 +35,8 @@ internal sealed class ScanReviewOverlay : UserControl
     {
         _left = new ScanPreview(_view);
         _right = new ScanPreview(_view);
+        _left.SizeChanged += (_, _) => _view.SetSize(_left.ClientSize, _right.ClientSize);
+        _right.SizeChanged += (_, _) => _view.SetSize(_left.ClientSize, _right.ClientSize);
         _view.Changed += () => _fit.Text = _view.Zoom == 1 ? "Fit" : $"{_view.Zoom:0.#}×  ·  Fit";
         _fit.Enabled = true;
         var tips = new ToolTip();
@@ -43,10 +44,11 @@ internal sealed class ScanReviewOverlay : UserControl
         tips.SetToolTip(_right, "Scroll to zoom · Drag to pan · Click to keep processed");
         Disposed += (_, _) => tips.Dispose();
         _fit.Click += (_, _) => _view.Reset();
-        _format.Click += (_, _) =>
+        _selectText.Click += (_, _) =>
         {
-            _markdown = !_markdown;
-            if (_ocr != null) ShowText(_ocr);
+            _text.Focus();
+            _text.SelectAll();
+            _copy.Text = "Copy selection";
         };
         _save.Click += (_, _) => SaveMarkdown();
         _pages = pages;
@@ -71,7 +73,18 @@ internal sealed class ScanReviewOverlay : UserControl
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.Controls.Add(_original, 0, 0);
         grid.Controls.Add(Header(_processed, _fit), 1, 0);
-        grid.Controls.Add(Header(Heading("OCR"), _format), 2, 0);
+        var expand = Choice("Expand");
+        expand.Enabled = true;
+        expand.Click += (_, _) =>
+        {
+            bool wide = grid.ColumnStyles[2].Width == 24;
+            grid.SuspendLayout();
+            grid.ColumnStyles[0].Width = grid.ColumnStyles[1].Width = wide ? 17 : 38;
+            grid.ColumnStyles[2].Width = wide ? 66 : 24;
+            expand.Text = wide ? "Restore" : "Expand";
+            grid.ResumeLayout();
+        };
+        grid.Controls.Add(Header(Header(Heading("Markdown"), expand), _selectText), 2, 0);
         grid.Controls.Add(_left, 0, 1);
         grid.Controls.Add(_right, 1, 1);
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(12) };
@@ -93,7 +106,7 @@ internal sealed class ScanReviewOverlay : UserControl
         _next.Click += (_, _) => MovePage(1);
         _left.SelectedPage += () => Choose(false);
         _right.SelectedPage += () => Choose(true);
-        _text.MouseUp += (_, _) => _copy.Text = _text.SelectionLength > 0 ? "Copy selection" : _markdown ? "Copy .md" : "Copy text";
+        _text.MouseUp += (_, _) => _copy.Text = _text.SelectionLength > 0 ? "Copy selection" : "Copy .md";
         _text.DoubleClick += (_, _) =>
         {
             if (_text.SelectionLength > 0 && _copy.Enabled) CopyText();
@@ -152,7 +165,7 @@ internal sealed class ScanReviewOverlay : UserControl
         _page = page;
         _view.Reset();
         _ocr = null;
-        _save.Enabled = _format.Enabled = false;
+        _save.Enabled = _selectText.Enabled = false;
         var index = _pages.Images.IndexOf(page);
         _number.Text = $"Page {index + 1} of {_pages.Images.Count}";
         _previous.Visible = _next.Visible = _pages.Images.Count > 1;
@@ -162,23 +175,28 @@ internal sealed class ScanReviewOverlay : UserControl
         _right.Image?.Dispose();
         _left.Image = _right.Image = null;
         _left.Enabled = _right.Enabled = _copy.Enabled = false;
-        _copy.Text = "Copy text";
+        _copy.Text = "Copy .md";
         _original.Text = "Original";
         _processed.Text = "Processing…";
         if (page.OriginalText != null) ShowText(page.OriginalText);
         else _text.Text = "Reading text…";
         try
         {
-            var ready = _prepare(page);
-            using var original = page.Comparison?.Original.Clone() ?? page.GetClonedImage();
-            var left = await Task.Run(() => Render(original));
+            await _prepare(page);
+            if (IsDisposed || _generation != generation || page.IsDisposed) return;
+            var pair = page.Comparison;
+            using var original = pair?.Original.Clone() ?? page.GetClonedImage();
+            using var processed = pair?.Processed.Clone();
+            var left = await Task.Run(() =>
+            {
+                if (pair == null) return Render(original);
+                using var stream = new MemoryStream(pair.AlignedPreview);
+                using var bitmap = new Bitmap(stream);
+                return new Bitmap(bitmap);
+            });
             if (IsDisposed || _generation != generation) { left.Dispose(); return; }
             _left.Image = left;
             _left.Enabled = true;
-            await ready;
-            if (IsDisposed || _generation != generation || page.IsDisposed) return;
-            var pair = page.Comparison;
-            using var processed = pair?.Processed.Clone();
             if (processed != null)
             {
                 var right = await Task.Run(() => Render(processed));
@@ -186,10 +204,9 @@ internal sealed class ScanReviewOverlay : UserControl
                 _right.Image = right;
                 _right.Enabled = true;
             }
-            _original.Text = pair?.UseProcessed == true ? "Original" : "Original   ✓";
+            _original.Text = pair == null ? "Original" : pair.UseProcessed ? "Original · aligned" : "Original · aligned   ✓";
             _processed.Text = pair == null ? "Cleanup unavailable" : pair.UseProcessed ? "Processed   ✓" : "Processed";
-            ShowText((pair?.UseProcessed == true ? pair.Text : page.OriginalText)
-                ?? pair?.Text ?? new ScanText(page.ProcessingError ?? "", ""));
+            ShowText(pair?.Text ?? page.OriginalText ?? new ScanText("", page.ProcessingError));
         }
         catch (Exception ex)
         {
@@ -202,7 +219,8 @@ internal sealed class ScanReviewOverlay : UserControl
         var row = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        right.Margin = left.Margin;
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        right.Margin = new Padding(2, 3, 2, 3);
         row.Controls.Add(left, 0, 0);
         row.Controls.Add(right, 1, 0);
         return row;
@@ -226,17 +244,14 @@ internal sealed class ScanReviewOverlay : UserControl
     private void ShowText(ScanText result)
     {
         _ocr = result;
-        _format.Enabled = _save.Enabled = result.Markdown.Length > 0;
-        var markdown = _markdown && _format.Enabled;
-        _format.Text = markdown ? "Plain text" : "Markdown";
-        _copy.Text = markdown ? "Copy .md" : "Copy text";
-        _text.Font = markdown ? _codeFont : Font;
-        _text.WordWrap = !markdown;
-        _text.ScrollBars = markdown ? ScrollBars.Both : ScrollBars.Vertical;
-        var text = markdown ? result.Markdown : result.Plain;
-        _text.Text = text.Length == 0 ? "No text detected." : text.ReplaceLineEndings();
+        _selectText.Enabled = _save.Enabled = result.Markdown.Length > 0;
+        _copy.Text = "Copy .md";
+        _text.Font = _codeFont;
+        _text.WordWrap = false;
+        _text.ScrollBars = ScrollBars.Both;
+        _text.Text = result.Error ?? (result.Markdown.Length == 0 ? "No text detected." : result.Markdown.ReplaceLineEndings());
         _text.Select(0, 0);
-        _copy.Enabled = text.Length > 0 && !text.StartsWith("OCR unavailable.");
+        _copy.Enabled = _save.Enabled;
     }
 
     private void CopyText()
@@ -270,12 +285,12 @@ internal sealed class ScanReviewOverlay : UserControl
 
     private static Label Heading(string text) => new()
     {
-        Font = new Font("Segoe UI Semibold", 10), AutoSize = true, Padding = new Padding(0, 6, 0, 12), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Text = text, AutoEllipsis = true
+        Font = new Font("Segoe UI Semibold", 10), AutoSize = true, Padding = Padding.Empty, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Text = text, AutoEllipsis = true
     };
 
     private static Button Choice(string text) => new()
     {
-        Text = text, Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, AutoSize = true, Padding = new Padding(2, 6, 2, 6), BackColor = Color.FromArgb(62, 69, 79),
+        Text = text, Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, AutoSize = true, Padding = new Padding(2), BackColor = Color.FromArgb(62, 69, 79),
         Enabled = false, Margin = new Padding(3, 10, 3, 3), FlatAppearance = { BorderSize = 0 }, Cursor = Cursors.Hand
     };
 }

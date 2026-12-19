@@ -4,7 +4,7 @@ Choose **Pre-process** below Bit depth. On applies cleanup by default. Off keeps
 
 Click **Scan** and pages appear immediately in the desktop. A rotating ring shows the page number while queued or working. An amber exclamation indicates that processing failed and the original was kept. Output commands wait for processing to finish.
 
-Double-click a thumbnail for an in-window comparison. With cleanup off, opening review generates an optional processed preview. Click a page to use that version and advance. Previous and Next browse without changing the choice. Click the dark background or press Escape to exit. Select text and click Copy selection, double-click a word, or use Copy text. PDF export uses the chosen image with OCR enabled.
+Double-click a thumbnail for an in-window comparison. With cleanup off, opening review generates an optional processed preview. Click a page to use that version and advance. Previous and Next browse without changing the choice. Click the dark background or press Escape to exit. Use Select all, select a passage and click Copy selection, or use Copy .md. PDF export uses the chosen image with OCR enabled.
 
 Both versions are retained for the open page only. Undo supports switching. Auto-save profiles process before saving and still honor clear-after-save. Manual edits are separate from the two snapshots. The main desktop skips automatic cropping. The separate Batch Scan window and console retain their own profile controls.
 
@@ -12,7 +12,9 @@ Both versions are retained for the open page only. Undo supports switching. Auto
 
 Scroll over either image to zoom both previews around the pointer. Drag to pan both. Fit or a middle click resets the view. Zoom does not change the saved scan.
 
-Switch the OCR panel to Markdown to copy the reconstructed page or choose Save .md for a per-page file. The local worker uses OpenCV line masks and Tesseract TSV word coordinates. It detects ruled tables and estimates borderless tables when at least three consecutive rows have consistent column positions. The first row is the header. Check numbers and complex layouts against the scan. Merged cells, uncertain text and multi-column reading order can be incorrect. The [example](table-example.md) was saved from the processed NAPS2 autocrop_table.jpg fixture.
+Both previews share orientation, perspective, flattening and deskew. Choosing Original still uses the unaltered source page. Save ZIP creates numbered PNG files in original/ and processed/ and one Markdown file per page in markdown/. Imported PDF pages are rendered to images. The archive includes both versions regardless of which one you chose for PDF export.
+
+Use Expand for wide Markdown tables or Save .md for a per-page file. The local worker uses OpenCV line masks and Tesseract TSV word coordinates. It detects separately underlined headers, including columns with empty bodies, and ruled tables and estimates borderless tables when at least three consecutive rows have consistent column positions. The first row is the header. Check numbers and complex layouts against the scan. Merged cells, uncertain text and multi-column reading order can be incorrect. The [example](table-example.md) was saved from the processed NAPS2 autocrop_table.jpg fixture.
 
 ## Build from the repository root
 
@@ -26,11 +28,17 @@ dotnet build NAPS2.App.WinForms -r win-x64
 
 Setup downloads a private embedded CPython 3.12 runtime, wheels, model files and English language data. Keep the entire build output together. Without runtime setup a clean build omits review. Processing is local, using temporary files under the NAPS2 session folder. No model loads at app startup. The external worker has a two-minute limit per invocation. Failure keeps the original available.
 
+To list ScannerApp under Windows Open with for PDF, JPEG, PNG, BMP and TIFF files, run the following from the repository root after building. This registers the current path for your user and preserves existing defaults. Repeat after moving the build.
+
+```powershell
+./SmartScan/register-open-with.ps1 -Executable ./NAPS2.App.WinForms/bin/Debug/net11.0-windows/win-x64/ScannerApp.exe
+```
+
 ## Components and limitations
 
 * [OpenCV](https://github.com/opencv/opencv) provides contour detection, perspective warp and illumination normalization. NAPS2 handles deskew, frame detection, background and contrast correction, faint bleed-through suppression and filtering. Faint ink can be suppressed too.
 * [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) provides [orientation](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) and [UVDoc](https://huggingface.co/PaddlePaddle/UVDoc_onnx) through [ONNX Runtime DirectML](https://github.com/microsoft/onnxruntime) with CPU fallback. The orientation threshold is 80%. Perspective correction needs a prominent quadrilateral against a darker surround. UVDoc runs when multiple text lines curve in the same direction. Photographs, handwriting and unusual layouts can be misclassified.
-* NAPS2 bundles [Tesseract](https://github.com/tesseract-ocr/tesseract). Setup adds [fast](https://github.com/tesseract-ocr/tessdata_fast) and [best](https://github.com/tesseract-ocr/tessdata_best) English data. The text panel uses the fast model. OCR may be inaccurate.
+* NAPS2 bundles [Tesseract](https://github.com/tesseract-ocr/tesseract). Setup adds [fast](https://github.com/tesseract-ocr/tessdata_fast) and [best](https://github.com/tesseract-ocr/tessdata_best) English data. The Markdown panel uses the best model for separately underlined tables and fast otherwise. OCR may be inaccurate.
 
 ## Smoke checks
 

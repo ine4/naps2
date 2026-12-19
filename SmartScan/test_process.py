@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from process import flatten, orient, perspective
-from markdown_ocr import detect_grids, layout, table
+from markdown_ocr import detect_grids, header_rules, layout, table
 
 
 class ProcessingTests(unittest.TestCase):
@@ -49,6 +49,18 @@ class MarkdownTests(unittest.TestCase):
         tsv = "header" + "".join(f"\n5\t1\t1\t1\t{y}\t1\t{x}\t{y}\t15\t12\t95\t{v}" for x,y,v in words)
         result = layout(tsv, [([0,100,200,300], [0,50,100])])
         self.assertEqual(result.splitlines()[-1], r"| 1   |     | x\|y |")
+
+    def test_sparse_underlined_columns(self):
+        page = np.full((800, 600), 255, np.uint8)
+        for x in [20, 150, 280, 410]:
+            cv.line(page, (x, 100), (x+50, 100), 0, 2)
+        headers = header_rules(page)
+        rows = [["A","B","C","D"], ["a","","c","d"], ["1","","3","4"]]
+        tsv = "header" + "".join(f"\n5\t1\t1\t{x}\t{y}\t1\t{20+x*130}\t{86+y*20}\t15\t12\t95\t{v}"
+                                 for y,row in enumerate(rows) for x,v in enumerate(row) if v)
+        tsv = tsv.replace("\td\n", "\t$19.99 ’\n")
+        rows[1][-1] = "$19.99"
+        self.assertEqual(layout(tsv, [], headers), table(rows))
 
     def test_aligned_borderless(self):
         tsv = "header" + "".join(f"\n5\t1\t1\t1\t{y}\t1\t{x}\t{y}\t15\t12\t95\t{v}"

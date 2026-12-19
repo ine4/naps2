@@ -2,6 +2,8 @@
 from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 
@@ -54,7 +56,77 @@ def table(rows):
     return "\n".join([line(escaped[0]), line(["-" * w for w in widths]), *map(line, escaped[1:])])
 
 
-def layout(tsv, grids):
+def header_rules(gray):
+    """Locate rows of separate underlines, including columns empty in every body row."""
+    h, w = gray.shape
+    ink = (gray < 145).astype(np.uint8)
+    mask = cv.morphologyEx(ink, cv.MORPH_OPEN, np.ones((1, max(16, w//60)), np.uint8))
+    strokes = sorted((y, x, width, height) for x, y, width, height in
+                     map(cv.boundingRect, cv.findContours(mask, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0])
+                     if height < h/120 and width < w/4 and width > height*5)
+    groups = []
+    for stroke in strokes:
+        if not groups or stroke[0] - groups[-1][0][0] > max(5, w//90):
+            groups.append([])
+        groups[-1].append(stroke)
+    headers = []
+    for group in groups:
+        if len(group) < 4:
+            continue
+        spans = sorted((x, x+width) for y,x,width,height in group)
+        if spans[-1][1] - spans[0][0] < w*.45:
+            continue
+        headers.append((int(np.median([s[0] for s in group])), spans))
+        for y,x,width,height in group:
+            area = np.s_[max(0,y-1):y+height+2, max(0,x-1):x+width+2]
+            gray[area][cv.dilate(mask[area], np.ones((2,2), np.uint8)) > 0] = 255
+    return headers
+
+
+def sparse_tables(lines, headers):
+    blocks = []
+    for baseline, spans in headers:
+        # Reassemble visual rows even when OCR assigned separate line IDs per column.
+        words = sorted((y+h/2, x, w, h, value) for line in lines.values() for x,y,w,h,value in line)
+        if not words:
+            continue
+        size = max(1, int(np.median([w[3] for w in words])))
+        rows = []
+        for word in words:
+            if word[0] < baseline - 1.6*size:
+                continue
+            if not rows or word[0]-rows[-1][0][0] > .7*size:
+                rows.append([])
+            rows[-1].append(word)
+        if not rows or rows[0][0][0] > baseline:
+            continue
+        limits = [max((left[1]+right[0])/2, right[0]-size) for left,right in zip(spans, spans[1:])]
+        records = []
+        for row in rows:
+            if records and row[0][0]-rows[len(records)-1][0][0] > 3*size:
+                break
+            cells = [[] for _ in spans]
+            for cy,x,w,h,value in sorted(row, key=lambda item:item[1]):
+                if max(w,h) < size*.38 or not value.strip("~_"):
+                    continue
+                col = bisect_right(limits, x+w/2)
+                cells[col].append(value)
+            if sum(bool(c) for c in cells) < max(3, len(cells)*.4):
+                break
+            # Ignore isolated quotation-like scan specks after complete currency values.
+            records.append([re.sub(r"^([$€£][\d,]+\.\d{2}) [’‘\x27]$", r"\1", " ".join(c))
+                            for c in cells])
+        if len(records) >= 3:
+            end = rows[len(records)-1][0][0]+size*.7
+            for key in list(lines):
+                lines[key] = [v for v in lines[key] if not baseline-1.6*size <= v[1]+v[3]/2 <= end]
+                if not lines[key]:
+                    del lines[key]
+            blocks.append((baseline, table(records)))
+    return blocks
+
+
+def layout(tsv, grids, headers=()):
     cells = [[[[] for _ in xs[1:]] for _ in ys[1:]] for xs, ys in grids]
     lines = defaultdict(list)
     for record in tsv.splitlines()[1:]:
@@ -77,7 +149,7 @@ def layout(tsv, grids):
             if word != "|":
                 lines[tuple(fields[1:5])].append((x, y, w, h, word))
 
-    blocks = []
+    blocks = sparse_tables(lines, headers)
     for (_, ys), grid in zip(grids, cells):
         rows = [[" ".join(t for _, _, t in cell) for cell in row] for row in grid]
         if any(any(row) for row in rows):
@@ -120,16 +192,29 @@ def layout(tsv, grids):
 
 def recognize(folder, exe):
     gray = cv.imdecode(np.fromfile(folder / "page.png", np.uint8), cv.IMREAD_GRAYSCALE)
-    grids = detect_grids(gray)
-    if grids:
+    # Cleaned ink can join underlines to nearby text. Detect headers before
+    # contrast enhancement when a registered source is available.
+    original = folder / "aligned.png"
+    candidate = cv.imdecode(np.fromfile(original, np.uint8), cv.IMREAD_GRAYSCALE) if original.exists() else gray.copy()
+    headers = header_rules(candidate)
+    if headers:
+        gray = candidate
+        grids = []
+    else:
+        grids = detect_grids(gray)
+    runtime = Path(__file__).parent / "runtime"
+    if headers and (runtime / "eng.best").exists():
+        shutil.copyfile(runtime / "eng.best", folder / "eng.traineddata")
+        runtime = folder
+    if grids or headers:
         cv.imencode(".png", gray)[1].tofile(folder / "page.png")
     args = [exe, str(folder / "page.png"), str(folder / "ocr"), "--tessdata-dir",
-            str(Path(__file__).parent / "runtime"), "-l", "eng",
-            "-c", "tessedit_create_txt=1", "-c", "tessedit_create_tsv=1"]
-    if grids:
+            str(runtime), "-l", "eng",
+            "-c", "tessedit_create_tsv=1"]
+    if grids or headers:
         args.extend(["--psm", "6"])
     subprocess.run(args, timeout=105, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-    md = layout((folder / "ocr.tsv").read_text(encoding="utf-8"), grids)
+    md = layout((folder / "ocr.tsv").read_text(encoding="utf-8"), grids, headers)
     (folder / "ocr.md").write_text(md, encoding="utf-8")
 
 

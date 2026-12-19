@@ -18,6 +18,14 @@ internal sealed class ReviewViewport
         Changed?.Invoke();
     }
 
+    public Size Size { get; private set; }
+
+    public void SetSize(Size left, Size right)
+    {
+        Size = new Size(Math.Min(left.Width, right.Width), Math.Min(left.Height, right.Height));
+        Changed?.Invoke();
+    }
+
     public void Reset() => Move(1, .5f, .5f);
 }
 
@@ -50,18 +58,21 @@ internal sealed class ScanPreview : Control
     private RectangleF BoundsAt(float zoom)
     {
         if (Image == null) return RectangleF.Empty;
-        var scale = zoom * Math.Min((float)Width / Image.Width, (float)Height / Image.Height);
+        var width = _view.Size.Width;
+        var height = _view.Size.Height;
+        var scale = zoom * Math.Min((float)width / Image.Width, (float)height / Image.Height);
         var w = Image.Width * scale;
         var h = Image.Height * scale;
-        return new RectangleF(w <= Width ? (Width-w)/2 : Math.Clamp(Width/2f-_view.Center.X*w, Width-w, 0),
-            h <= Height ? (Height-h)/2 : Math.Clamp(Height/2f-_view.Center.Y*h, Height-h, 0), w, h);
+        return new RectangleF(w <= width ? (width-w)/2 : Math.Clamp(width/2f-_view.Center.X*w, width-w, 0),
+            h <= height ? (height-h)/2 : Math.Clamp(height/2f-_view.Center.Y*h, height-h, 0), w, h);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Image == null) return;
         var rect = BoundsAt(_view.Zoom);
-        var visible = RectangleF.Intersect(ClientRectangle, rect);
+        if (rect.IsEmpty) return;
+        var visible = RectangleF.Intersect(new Rectangle(Point.Empty, _view.Size), rect);
         float sx = Image.Width / rect.Width, sy = Image.Height / rect.Height;
         var source = new RectangleF((visible.X-rect.X)*sx, (visible.Y-rect.Y)*sy, visible.Width*sx, visible.Height*sy);
         e.Graphics.InterpolationMode = sx > 1 ? System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear
@@ -75,8 +86,8 @@ internal sealed class ScanPreview : Control
         var r = BoundsAt(_view.Zoom);
         var zoom = Math.Clamp(_view.Zoom * MathF.Pow(1.25f, e.Delta / 120f), 1, 32);
         var next = BoundsAt(zoom);
-        _view.Move(zoom, (e.X-r.X)/r.Width + (Width/2f-e.X)/next.Width,
-            (e.Y-r.Y)/r.Height + (Height/2f-e.Y)/next.Height);
+        _view.Move(zoom, (e.X-r.X)/r.Width + (_view.Size.Width/2f-e.X)/next.Width,
+            (e.Y-r.Y)/r.Height + (_view.Size.Height/2f-e.Y)/next.Height);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -89,7 +100,7 @@ internal sealed class ScanPreview : Control
         _start = e.Location;
         _drag = false;
         var r = BoundsAt(_view.Zoom);
-        _origin = new((Width/2f-r.X)/r.Width, (Height/2f-r.Y)/r.Height);
+        _origin = new((_view.Size.Width/2f-r.X)/r.Width, (_view.Size.Height/2f-r.Y)/r.Height);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)

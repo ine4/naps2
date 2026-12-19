@@ -106,6 +106,8 @@ def flatten(im):
 def process(folder):
     im = cv.imdecode(np.fromfile(folder / "input.bmp", np.uint8), cv.IMREAD_COLOR)
     im = flatten(orient(perspective(im)))
+    # Keep a registered preview before tonal cleanup. Never overwrite the raw page.
+    cv.imencode(".png", im, [cv.IMWRITE_PNG_COMPRESSION, 1])[1].tofile(folder / "aligned.png")
     # Normalize broad shadows while preserving ink and color.
     small = cv.resize(im, (max(1, im.shape[1]//12), max(1, im.shape[0]//12)), interpolation=cv.INTER_AREA)
     paper = cv.GaussianBlur(cv.dilate(cv.cvtColor(small, cv.COLOR_BGR2GRAY), None, iterations=3), (9, 9), 0)

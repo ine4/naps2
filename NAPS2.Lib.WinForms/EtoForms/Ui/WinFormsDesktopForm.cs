@@ -51,6 +51,7 @@ public class WinFormsDesktopForm : DesktopForm
             imageListViewBehavior, desktopFormProvider, desktopSubFormController, commands, sidebar, iconProvider,
             editWithController, previewPane)
     {
+        _context = context;
         _form = this.ToNative();
         _form.FormClosing += OnFormClosing;
         if (PageComparison.HasEnglish)
@@ -69,10 +70,11 @@ public class WinFormsDesktopForm : DesktopForm
                     return null;
                 }
             };
-            ReviewExisting = page => OpenReview(context, page);
+            ReviewExisting = OpenReview;
             imageList.ImagesUpdated += (_, _) => Invoker.Current.InvokeDispatch(() =>
             {
                 if (_form.IsDisposed) return;
+                if (_zip != null) _zip.Enabled = !_savingZip && imageList.Images.Count > 0;
                 foreach (var page in imageList.Images)
                 {
                     if (page.Comparison == null && page.Processing == null && !page.IsDisposed)
@@ -168,18 +170,86 @@ public class WinFormsDesktopForm : DesktopForm
             NativeListView.Font, rect, Color.White, WF.TextFormatFlags.HorizontalCenter | WF.TextFormatFlags.VerticalCenter);
     }
 
-    private void OpenReview(ScanningContext context, UiImage page)
+    private readonly ScanningContext _context;
+    private WF.ToolStripButton? _zip;
+    private bool _savingZip;
+
+    private async Task PreparePage(UiImage item)
+    {
+        if (item.Processing != null) await item.Processing;
+        if (!item.IsDisposed && item.Comparison == null && item.ProcessingError == null)
+        {
+            QueuePage(_context, item, true, false);
+            await item.Processing!;
+        }
+    }
+
+    private async void SaveZip(object? sender, EventArgs e)
+    {
+        var pages = ImageList.Images;
+        if (_savingZip || pages.Count == 0) return;
+        using var dialog = new WF.SaveFileDialog
+        {
+            Filter = "ZIP archive (*.zip)|*.zip", DefaultExt = "zip",
+            FileName = $"Scan_{DateTime.Now:yyyyMMdd}.zip"
+        };
+        if (dialog.ShowDialog(_form) != WF.DialogResult.OK) return;
+        _savingZip = true;
+        _zip!.Enabled = false;
+        var temporary = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var archive = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                for (var i = 0; i < pages.Count; i++)
+                {
+                    _zip.Text = $"{i+1} / {pages.Count}";
+                    var page = pages[i];
+                    await PreparePage(page);
+                    if (page.IsDisposed || page.Comparison is not { } pair)
+                        throw new IOException($"Could not process page {i+1}. " + page.ProcessingError);
+                    if (pair.Text.Error != null) throw new IOException(pair.Text.Error);
+                    using var original = pair.Original.Clone();
+                    using var processed = pair.Processed.Clone();
+                    var name = $"page-{i+1:D4}";
+                    await Task.Run(() =>
+                    {
+                        WritePng("original", original);
+                        WritePng("processed", processed);
+                        using var writer = new StreamWriter(archive.CreateEntry($"markdown/{name}.md").Open());
+                        writer.Write(pair.Text.Markdown);
+
+                        void WritePng(string directory, ProcessedImage source)
+                        {
+                            using var rendered = source.Render();
+                            using var png = rendered.SaveToMemoryStream(ImageFileFormat.Png);
+                            using var entry = archive.CreateEntry($"{directory}/{name}.png",
+                                System.IO.Compression.CompressionLevel.NoCompression).Open();
+                            png.WriteTo(entry);
+                        }
+                    });
+                }
+            }
+            File.Move(temporary, dialog.FileName, true);
+        }
+        catch (Exception error)
+        {
+            WF.MessageBox.Show(_form, error.Message, "Could not save ZIP");
+        }
+        finally
+        {
+            try { File.Delete(temporary); } catch (IOException) { }
+            _savingZip = false;
+            _zip.Text = "Save ZIP";
+            _zip.Enabled = ImageList.Images.Count > 0;
+        }
+    }
+
+    private void OpenReview(UiImage page)
     {
         if (_review != null) return;
-        _review = new ScanReviewOverlay(ImageList, async item =>
-        {
-            if (item.Processing != null) await item.Processing;
-            if (!item.IsDisposed && item.Comparison == null && item.ProcessingError == null)
-            {
-                QueuePage(context, item, true, false);
-                await item.Processing!;
-            }
-        }, (item, processed) =>
+        _review = new ScanReviewOverlay(ImageList, PreparePage, (item, processed) =>
         {
             if (item.Comparison is not { } pair)
             {
@@ -243,6 +313,7 @@ public class WinFormsDesktopForm : DesktopForm
 
     private void OnFormClosing(object? sender, WF.FormClosingEventArgs e)
     {
+        if (_savingZip) { e.Cancel = true; return; }
         if (!_desktopController.PrepareForClosing(e.CloseReason == WF.CloseReason.UserClosing))
         {
             e.Cancel = true;
@@ -296,6 +367,18 @@ public class WinFormsDesktopForm : DesktopForm
         }
         _mainToolStrip.SuspendLayout();
         base.CreateToolbarsAndMenus();
+        if (PageComparison.HasEnglish)
+        {
+            _zip = new WF.ToolStripButton
+            {
+                Text = "Save ZIP", Enabled = ImageList.Images.Count > 0,
+                TextImageRelation = WF.TextImageRelation.ImageAboveText
+            };
+            _zip.Click += SaveZip;
+            EtoPlatform.Current.AttachDpiDependency(this,
+                scale => _zip.Image = _iconProvider.GetIcon("folder_picture", IconScenario.Toolbar, scale).ToSD());
+            _mainToolStrip.Items.Insert(Math.Min(3, _mainToolStrip.Items.Count), _zip);
+        }
         _mainToolStrip.ResumeLayout();
     }
 
