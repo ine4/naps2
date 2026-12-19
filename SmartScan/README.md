@@ -18,43 +18,24 @@ Use Expand for wide Markdown tables or Save .md for a per-page file. The local w
 
 ## Headless Windows CLI
 
-Run these commands from PowerShell or Command Prompt after installation. The CLI uses the same page cleanup and Markdown recognition as the desktop app, without opening a window. For neutral paper, both builds protect gray letter edges from clipping to black.
-
-```powershell
-smartscan --help
-smartscan devices
-smartscan process "invoice.pdf"
-smartscan process "invoice.pdf" -o "invoice.md"
-smartscan process "photo.jpg" -o "clean.pdf"
-smartscan process "document.tif" -o "review.zip" --json
-smartscan scan --device "Your WIA scanner name" --source glass --dpi 300 -o "scan.pdf"
-```
-
-* Use the exact device name or ID printed by `devices`. Only `scan` triggers hardware acquisition. The defaults are WIA, flatbed, Letter, color and 300 dpi. Other sources are `feeder` and `duplex` if supported by your device.
-* A file input without `-o` prints Markdown to standard output. Output directories must exist. Existing files are protected. Markdown separates pages with a horizontal rule. PDF saves searchable processed pages. ZIP saves original.pdf, processed.pdf and numbered Markdown files.
-* Use `--json` for one machine-readable response. Exit codes are 0 for success, 1 for a processing or I/O problem and 2 for usage errors. Without JSON, errors go to standard error.
-
-### Long-running worker
-
-Start `smartscan worker` with redirected UTF-8 stdin and stdout. Send a JSON array of command arguments per line. Wait for a single JSON response per line. Jobs run in order, reuse models and release their scanning contexts. Output paths are relative to the worker's working directory unless absolute. Close stdin to exit. A failed job returns `ok: false` and a numeric code, and the next request can continue.
-
-```powershell
-@('["devices"]', '["process","invoice.pdf","-o","invoice.md"]') | smartscan worker
-```
-
-This is a local process for trusted callers. No network listener or Windows service is installed. A future service wrapper should restrict file access and test scanner availability under its actual Windows account.
-
-### Build and install the CLI
-
-After the runtime setup and native build below, run from the repository root in PowerShell. Stop any existing CLI workers before updating the installation.
+See [the command-line guide](CLI.md) for file input, scanning, PowerShell examples and the persistent worker. The release installer installs both interfaces. For a development CLI build after runtime setup, run:
 
 ```powershell
 dotnet build NAPS2.App.WinForms -c Release -r win-x64 -p:SmartScanCli=true -p:BaseOutputPath=bin/Cli/
-./SmartScan/install-cli.ps1
+$env:Path = (Resolve-Path NAPS2.App.WinForms/bin/Cli/Release/net11.0-windows/win-x64).Path + ";" + $env:Path
 python SmartScan/test_cli.py
 ```
 
-The installer copies the self-contained app to `%LOCALAPPDATA%\Programs\SmartScan` and appends that directory to your user PATH. Open a fresh terminal after installation.
+## Build a Windows release
+
+Use PowerShell 7, .NET 11, Windows x64 Rust, Python with pip, and Inno Setup 6. Work in a fresh checkout. The packaging script expects the user installation of Inno Setup. Supply `-Compiler` for another ISCC.exe location. For the Rust GNU toolchain add `-Toolchain stable-x86_64-pc-windows-gnu`.
+
+```powershell
+./SmartScan/setup.ps1
+./SmartScan/package.ps1
+```
+
+The script stages a shared runtime and both executables in `SmartScan/dist/app`, then creates `ScannerApp-Setup-x64.exe` and `SHA256SUMS.txt` under `SmartScan/dist`. Set the version in `ScannerApp.iss` before building. Test the installer and publish both files on the matching GitHub release tag. Keep the asset name stable for the README download link.
 
 ## Build from the repository root
 
