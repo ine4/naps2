@@ -31,6 +31,7 @@ internal static class SmartScanCli
 
     public static async Task<int> Main(string[] args)
     {
+        PageComparison.RegisterPhotoDecoders();
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         if (args is [] or ["help"] or ["--help"] or ["-h"])
         {

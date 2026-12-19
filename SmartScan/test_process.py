@@ -7,11 +7,29 @@ import cv2 as cv
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from process import flatten, orient, perspective
+from process import decode_photo, flatten, orient, perspective
 from markdown_ocr import detect_grids, header_rules, layout, table
 
 
 class ProcessingTests(unittest.TestCase):
+    def test_photo_import(self):
+        from io import BytesIO
+        from PIL import Image
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+        for fmt in ("HEIF", "AVIF", "JPEG2000"):
+            with self.subTest(fmt=fmt):
+                page = Image.new("RGBA", (120, 80), (0, 0, 0, 0))
+                page.paste("red", (0, 0, 60, 80))
+                data = BytesIO()
+                page.save(data, fmt)
+                with Image.open(BytesIO(decode_photo(data.getvalue()))) as decoded:
+                    self.assertEqual(decoded.size, (120, 80))
+                    self.assertGreater(decoded.getpixel((10, 10))[0], 230)
+                    self.assertLess(decoded.getpixel((10, 10))[2], 20)
+                    self.assertEqual(decoded.getpixel((100, 10)), (255, 255, 255))
+
     def test_orientation(self):
         path = Path(__file__).parents[1] / "NAPS2.Sdk.Tests/Resources/autocrop_doc.jpg"
         page = cv.resize(cv.imread(str(path)), (570, 800))

@@ -8,8 +8,11 @@ The [Windows x64 installer](https://github.com/ine4/naps2/releases/latest/downlo
 
 ## Process an existing PDF or image
 
+Open HEIC/HEIF, AVIF and JPEG 2000 (.jp2, compatible .jpx) photos offline in the app or with `smartscan process`. ScannerApp imports the primary still at its original pixel dimensions, applies orientation and places transparent areas on white paper. These formats are input only, with a limit of 80 megapixels per photo.
+
 ```powershell
 smartscan process "invoice.pdf"
+smartscan process "photo.HEIC" --auto-crop -o "photo.pdf"
 smartscan process "invoice.pdf" -o "invoice.md"
 smartscan process "receipt.jpg" --auto-crop -o "receipt-searchable.pdf"
 smartscan process "book.tif" -o "review.zip" --json

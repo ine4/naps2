@@ -20,7 +20,7 @@ foreach ($key in @($app, "Classes\$id")) {
 }
 Set-ScannerValue $cap ApplicationName ScannerApp
 Set-ScannerValue $cap ApplicationDescription 'Review scans, recognize tables and export Markdown.'
-foreach ($extension in '.pdf','.png','.jpg','.jpeg','.tif','.tiff','.bmp') {
+foreach ($extension in '.pdf','.png','.jpg','.jpeg','.tif','.tiff','.bmp','.heic','.heif','.avif','.jp2','.jpx','.webp','.gif','.jxl') {
     Set-ScannerValue "$app\SupportedTypes" $extension ''
     Set-ScannerValue "Classes\$extension\OpenWithProgids" $id ([byte[]]@()) None
     Set-ScannerValue "$cap\FileAssociations" $extension $id

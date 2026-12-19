@@ -53,6 +53,7 @@ try {
     Copy-Item LICENSE,THIRD_PARTY,README.md,SmartScan\CLI.md,SmartScan\NOTICE.md -Destination $stage
     foreach ($file in 'smartscan.exe','ScannerApp.exe','SmartScan\scan_pixels.dll','SmartScan\runtime\python.exe',
         'SmartScan\runtime\UVDoc.onnx','SmartScan\runtime\PP-LCNet_x1_0_doc_ori.onnx',
+        'SmartScan\runtime\PIL\Image.py','SmartScan\runtime\pillow_heif\__init__.py',
         'SmartScan\runtime\eng.traineddata','SmartScan\best\eng.traineddata') {
         if (!(Test-Path -LiteralPath "$stage\$file")) { throw "Missing $file" }
     }

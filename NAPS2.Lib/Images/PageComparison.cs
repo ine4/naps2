@@ -64,6 +64,8 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
 
     public static readonly string Root = Path.Combine(AppContext.BaseDirectory, "SmartScan");
 
+    public static void RegisterPhotoDecoders() => PhotoCodec.Register();
+
     public static bool HasEnglish => File.Exists(Path.Combine(Root, "runtime", "eng.traineddata"));
 
     private static readonly ScanWorker Geometry = new("geometry");

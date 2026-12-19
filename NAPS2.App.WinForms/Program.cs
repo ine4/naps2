@@ -10,6 +10,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        Images.PageComparison.RegisterPhotoDecoders();
         JitProfile.Start(args);
         return WinFormsEntryPoint.Run(args);
     }

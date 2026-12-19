@@ -2,6 +2,8 @@
 
 **Scan paper or open a PDF, compare the original with a cleaned page, and save searchable PDFs or Markdown.** ScannerApp is a Windows x64 fork of [NAPS2](https://github.com/cyanfish/naps2) with a simplified desktop workflow and a headless command-line tool. English OCR and image processing run locally.
 
+Open HEIC/HEIF, AVIF and JPEG 2000 (.jp2, compatible .jpx) photos offline in the app or with `smartscan process`. ScannerApp imports the primary still at its original pixel dimensions, applies orientation and places transparent areas on white paper. These formats are input only, with a limit of 80 megapixels per photo.
+
 [**Download the Windows x64 installer**](https://github.com/ine4/naps2/releases/latest/download/ScannerApp-Setup-x64.exe) · [Release notes and SHA-256](https://github.com/ine4/naps2/releases/latest) · [CLI guide](SmartScan/CLI.md) · [Build from source](SmartScan/README.md)
 
 ## Install
