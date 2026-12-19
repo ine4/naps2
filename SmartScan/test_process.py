@@ -44,6 +44,15 @@ class ProcessingTests(unittest.TestCase):
         self.assertFalse(np.array_equal(result, canvas))
         self.assertGreater(np.count_nonzero(result[:, :, 0] < 100), 100000)
 
+    def test_paper_touching_bright_neighbor(self):
+        canvas = np.full((1200, 900, 3), 22, np.uint8)
+        cv.fillConvexPoly(canvas, np.int32([[75, 106], [786, 105], [807, 1032], [91, 1048]]), (210,)*3)
+        cv.fillConvexPoly(canvas, np.int32([[818, 196], [899, 176], [899, 1199], [805, 1199], [812, 755]]), (185,)*3)
+        cv.line(canvas, (795, 850), (840, 850), (190,)*3, 30)
+        result = perspective(canvas)
+        self.assertIsNot(result, canvas)
+        self.assertGreater(np.mean(result[200:950, 160:720]), 195)
+
     def test_book_gate(self):
         page = np.full((980, 900, 3), 245, np.uint8)
         for i in range(14):

@@ -10,10 +10,77 @@ fn extent(counts: &[usize], threshold: usize) -> Option<(usize, usize)> {
     Some((start.saturating_sub(pad), (end + pad).min(counts.len())))
 }
 
+// Perspective correction aligns the sheet but retains the desk for review.
+// Vote across the middle of each scanline so text, cables, and bright objects
+// beyond the desk do not pin the crop to the outside of the photograph.
+fn paper_bounds(src: &[u8], stride: usize, w: usize, h: usize, c: usize) -> Option<[usize; 4]> {
+    let axis = |len: usize, cross: usize, step: usize, across: usize| {
+        let mut bright = vec![0u8; len];
+        for (i, count) in bright.iter_mut().enumerate() {
+            for j in 0..61 {
+                let offset = i * step + (cross * (30 + j * 2) / 180) * across;
+                let p = &src[offset..];
+                if p[0] as u32 + 2 * p[1] as u32 + p[2] as u32 > 4 * 124 {
+                    *count += 1;
+                }
+            }
+        }
+        // Prefer a broad band of desk over a printed rule. Allow one
+        // narrow gap where another object nearly touches the sheet.
+        let wide = (len / 60).max(3);
+        let thin = (len / 500).max(2);
+        let dark = |a: &[u8]| a.iter().all(|&v| v < 25);
+        let mid = len / 2;
+        let left = |run| bright[..mid].windows(run).rposition(dark).map(|i| i + run);
+        let right = |run| bright[mid..].windows(run).position(dark).map(|i| i + mid);
+        let (first, last) = (left(wide), right(wide));
+        let sides = usize::from(first.is_some()) + usize::from(last.is_some());
+        // At the image boundary a sliver of desk may taper to zero where
+        // the camera cut off the paper. Only relax the vote near the frame.
+        let edge = len / 12;
+        let partial = |a: &[u8]| a.iter().all(|&v| v < 38);
+        let lo = first
+            .or_else(|| left(thin))
+            .or_else(|| {
+                bright[..edge]
+                    .windows(thin)
+                    .rposition(partial)
+                    .map(|i| i + thin)
+            })
+            .unwrap_or(0);
+        let hi = last
+            .or_else(|| right(thin))
+            .or_else(|| {
+                bright[len - edge..]
+                    .windows(thin)
+                    .position(partial)
+                    .map(|i| i + len - edge)
+            })
+            .unwrap_or(len);
+        if hi - lo < len / 2
+            || bright[lo..hi].iter().filter(|&&v| v >= 38).count() * 4 < (hi - lo) * 3
+        {
+            return None;
+        }
+        // Move just inside the transition to avoid a fine black border.
+        let inset = len / 250;
+        let start = if lo == 0 { 0 } else { lo + inset };
+        let end = if hi == len { len } else { hi - inset };
+        Some((start, end, sides))
+    };
+    let (left, right, sides) = axis(w, h, c, stride)?;
+    let (top, bottom, ends) = axis(h, w, stride, c)?;
+    (sides + ends >= 3 && (right - left) * (bottom - top) >= w * h / 3)
+        .then_some([left, top, right, bottom])
+}
+
 fn detect(src: &[u8], stride: usize, w: usize, h: usize, c: usize) -> [usize; 4] {
     let full = [0, 0, w, h];
     if w < 32 || h < 32 {
         return full;
+    }
+    if let Some(bounds) = paper_bounds(src, stride, w, h, c) {
+        return bounds;
     }
     let mut rows = vec![0; h];
     let mut cols = vec![0; w];
@@ -176,6 +243,36 @@ mod tests {
             page[y * 600 + 60..y * 600 + 540].fill(0);
         }
         assert_eq!(detect(&page, 600, 200, 400, 3), [16, 44, 184, 146]);
+    }
+
+    #[test]
+    fn photo_ignores_desk_and_bright_neighbor() {
+        let mut photo = vec![22; 400 * 600 * 3];
+        for (y, row) in photo.chunks_exact_mut(1200).enumerate() {
+            row[1125..].fill(230);
+            if (50..510).contains(&y) {
+                row[120..1050].fill(216);
+                if y % 20 == 0 {
+                    row[150..1000].fill(10);
+                }
+            }
+        }
+        assert_eq!(detect(&photo, 1200, 400, 600, 3), [41, 52, 349, 508]);
+    }
+
+    #[test]
+    fn printed_rules_do_not_define_paper_edges() {
+        let mut page = vec![255; 400 * 600 * 3];
+        for (y, row) in page.chunks_exact_mut(1200).enumerate() {
+            if (60..540).contains(&y) {
+                row[120..129].fill(0);
+                row[1071..1080].fill(0);
+                if y < 63 || y >= 537 {
+                    row[120..1080].fill(0);
+                }
+            }
+        }
+        assert_eq!(paper_bounds(&page, 1200, 400, 600, 3), None);
     }
 
     #[test]

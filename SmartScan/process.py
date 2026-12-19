@@ -40,7 +40,33 @@ def perspective(im):
     gray = cv.resize(cv.cvtColor(im, cv.COLOR_BGR2GRAY), None, fx=scale, fy=scale)
     edges = cv.Canny(cv.GaussianBlur(gray, (5, 5), 0), 35, 100)
     contours, _ = cv.findContours(cv.dilate(edges, None), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
-    for c in sorted(contours, key=cv.contourArea, reverse=True)[:5]:
+    # A page touching the frame can leave its Canny outline open. Include
+    # filled light regions as candidates, with the same exterior contrast test.
+    _, light = cv.threshold(gray, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU)
+    regions, _ = cv.findContours(light, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+    candidates = sorted(contours, key=cv.contourArea, reverse=True)[:5]
+    for region in regions:
+        if cv.contourArea(region) < .35 * gray.size:
+            continue
+        polygon = cv.approxPolyDP(region, .012 * cv.arcLength(region, True), True)
+        if len(polygon) == 4:
+            candidates.append(polygon)
+        elif 4 < len(polygon) <= 16:
+            # A neighboring object can merge with one side. Look for three
+            # consecutive long sides with square corners, not their shared hull.
+            matches = []
+            for i in range(len(polygon)):
+                quad = np.roll(polygon, -i, axis=0)[:4]
+                edges = np.diff(quad[:, 0].astype(float), axis=0)
+                lengths = np.linalg.norm(edges, axis=1)
+                if min(lengths) < .4 * min(gray.shape):
+                    continue
+                unit = edges / lengths[:, None]
+                if np.max(np.abs((unit[1:] * unit[:-1]).sum(axis=1))) < .18:
+                    matches.append((abs(np.log(lengths[0] / lengths[2])), quad))
+            if matches:
+                candidates.append(min(matches, key=lambda item: item[0])[1])
+    for c in candidates:
         q = cv.approxPolyDP(c, .02 * cv.arcLength(c, True), True)
         if len(q) != 4 or not cv.isContourConvex(q) or cv.contourArea(q) < .35 * gray.size:
             continue
@@ -80,7 +106,17 @@ def orient(im):
     y, x = (np.array(thumb.shape[:2]) - 224) // 2
     rgb = thumb[y:y+224, x:x+224, ::-1] / 255.
     scores = predict("PP-LCNet_x1_0_doc_ori", (rgb - [.485, .456, .406]) / [.229, .224, .225])
-    return np.ascontiguousarray(np.rot90(im, int(scores.argmax()))) if scores.max() >= .8 else im
+    turns = int(scores.argmax())
+    if scores.max() < .8 or turns == 0:
+        return im
+    # A sparse landscape form can have all its text outside the center crop.
+    # Confirm a half-turn using the whole page before flipping it upside down.
+    if turns == 2 and w > h:
+        whole = cv.resize(thumb, (224, 224), interpolation=cv.INTER_AREA)[:, :, ::-1] / 255.
+        check = predict("PP-LCNet_x1_0_doc_ori", (whole - [.485, .456, .406]) / [.229, .224, .225])
+        if check[2] < .8:
+            return im
+    return np.ascontiguousarray(np.rot90(im, turns))
 
 
 def flatten(im):
