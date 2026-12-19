@@ -5,11 +5,25 @@ namespace NAPS2.Images;
 
 public sealed record ScanText(string Markdown, string? Error = null);
 
-public sealed class PageComparison(ProcessedImage original, ProcessedImage processed, ScanText text, byte[] alignedPreview) : IDisposable
+public sealed class PageComparison(ProcessedImage original, ProcessedImage processed, ScanText text, byte[] alignedPreview,
+    byte[] originalFit, byte[] processedFit) : IDisposable
 {
     public ProcessedImage Original { get; } = original;
     public ProcessedImage Processed { get; } = processed;
     public byte[] AlignedPreview { get; } = alignedPreview;
+    public byte[] OriginalFit { get; } = originalFit;
+    public byte[] ProcessedFit { get; } = processedFit;
+
+    // Cache both fit views while the scans are already decoded. Keep page-list memory bounded
+    // by storing compressed previews instead of two full-resolution bitmaps per page.
+    private static byte[] FitPreview(IMemoryImage source)
+    {
+        var scale = Math.Min(1, 1440d / Math.Max(source.Width, source.Height));
+        using var fit = source.Clone().PerformTransform(new ScaleTransform(scale));
+        using var bytes = fit.SaveToMemoryStream(ImageFileFormat.Png);
+        return bytes.ToArray();
+    }
+
     public ScanText Text { get; } = text;
     public bool UseProcessed { get; set; }
 
@@ -48,13 +62,15 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
                 image = image.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
                 var alignedBytes = preview.ToArray();
                 var text = ReadText(image, alignedBytes);
+                var originalFit = FitPreview(aligned);
+                var processedFit = FitPreview(image);
                 var data = source.PostProcessingData;
                 var processed = context.CreateProcessedImage(image, lossless: true)
                     .WithPostProcessingData(new PostProcessingData
                     {
                         PageNumber = data.PageNumber, PageSide = data.PageSide, Barcode = data.Barcode
                     }, true);
-                return new PageComparison(source.Clone(), processed, text, alignedBytes);
+                return new PageComparison(source.Clone(), processed, text, alignedBytes, originalFit, processedFit);
             }
             finally
             {

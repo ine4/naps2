@@ -2,14 +2,15 @@ using DockStyle = System.Windows.Forms.DockStyle;
 using System.Drawing;
 using System.Windows.Forms;
 using NAPS2.Images;
+using NAPS2.Images.Gdi;
 
 namespace NAPS2.EtoForms.Ui;
 
 internal sealed class ScanReviewOverlay : UserControl
 {
     private readonly ReviewViewport _view = new();
-    private readonly ScanPreview _left;
-    private readonly ScanPreview _right;
+    private readonly ScanPreview _preview;
+    private bool _loadingDetail;
     private readonly Font _codeFont = new("Consolas", 9);
     private readonly Button _fit = Choice("Fit");
     private readonly Button _selectText = Choice("Select all");
@@ -33,16 +34,14 @@ internal sealed class ScanReviewOverlay : UserControl
     };
     public ScanReviewOverlay(UiImageList pages, Func<UiImage, Task> prepare, Action<UiImage, bool> select)
     {
-        _left = new ScanPreview(_view);
-        _right = new ScanPreview(_view);
-        _left.SizeChanged += (_, _) => _view.SetSize(_left.ClientSize, _right.ClientSize);
-        _right.SizeChanged += (_, _) => _view.SetSize(_left.ClientSize, _right.ClientSize);
-        _view.Changed += () => _fit.Text = _view.Zoom == 1 ? "Fit" : $"{_view.Zoom:0.#}×  ·  Fit";
+        _preview = new ScanPreview(_view);
+        _view.Changed += () =>
+        {
+            _fit.Text = _view.Zoom == 1 ? "Fit" : $"{_view.Zoom:0.#}×  ·  Fit";
+            if (_view.Zoom > 1 && !_loadingDetail && _page?.Comparison is { } pair)
+                LoadDetails(pair, _generation);
+        };
         _fit.Enabled = true;
-        var tips = new ToolTip();
-        tips.SetToolTip(_left, "Scroll to zoom · Drag to pan · Click to keep original");
-        tips.SetToolTip(_right, "Scroll to zoom · Drag to pan · Click to keep processed");
-        Disposed += (_, _) => tips.Dispose();
         _fit.Click += (_, _) => _view.Reset();
         _selectText.Click += (_, _) =>
         {
@@ -85,8 +84,8 @@ internal sealed class ScanReviewOverlay : UserControl
             grid.ResumeLayout();
         };
         grid.Controls.Add(Header(Header(Heading("Markdown"), expand), _selectText), 2, 0);
-        grid.Controls.Add(_left, 0, 1);
-        grid.Controls.Add(_right, 1, 1);
+        grid.Controls.Add(_preview, 0, 1);
+        grid.SetColumnSpan(_preview, 2);
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(12) };
         panel.Controls.Add(_text);
         grid.Controls.Add(panel, 2, 1);
@@ -104,8 +103,7 @@ internal sealed class ScanReviewOverlay : UserControl
         Controls.Add(grid);
         _previous.Click += (_, _) => MovePage(-1);
         _next.Click += (_, _) => MovePage(1);
-        _left.SelectedPage += () => Choose(false);
-        _right.SelectedPage += () => Choose(true);
+        _preview.SelectedPage += Choose;
         _text.MouseUp += (_, _) => _copy.Text = _text.SelectionLength > 0 ? "Copy selection" : "Copy .md";
         _text.DoubleClick += (_, _) =>
         {
@@ -116,8 +114,6 @@ internal sealed class ScanReviewOverlay : UserControl
         {
             _codeFont.Dispose();
             BackgroundImage?.Dispose();
-            _left.Image?.Dispose();
-            _right.Image?.Dispose();
         };
     }
 
@@ -171,10 +167,9 @@ internal sealed class ScanReviewOverlay : UserControl
         _previous.Visible = _next.Visible = _pages.Images.Count > 1;
         _previous.Enabled = index > 0;
         _next.Enabled = index + 1 < _pages.Images.Count;
-        _left.Image?.Dispose();
-        _right.Image?.Dispose();
-        _left.Image = _right.Image = null;
-        _left.Enabled = _right.Enabled = _copy.Enabled = false;
+        _preview.SetImages(null, null);
+        _loadingDetail = false;
+        _copy.Enabled = false;
         _copy.Text = "Copy .md";
         _original.Text = "Original";
         _processed.Text = "Processing…";
@@ -185,24 +180,18 @@ internal sealed class ScanReviewOverlay : UserControl
             await _prepare(page);
             if (IsDisposed || _generation != generation || page.IsDisposed) return;
             var pair = page.Comparison;
-            using var original = pair?.Original.Clone() ?? page.GetClonedImage();
-            using var processed = pair?.Processed.Clone();
-            var left = await Task.Run(() =>
+            if (pair != null)
             {
-                if (pair == null) return Render(original);
-                using var stream = new MemoryStream(pair.AlignedPreview);
-                using var bitmap = new Bitmap(stream);
-                return new Bitmap(bitmap);
-            });
-            if (IsDisposed || _generation != generation) { left.Dispose(); return; }
-            _left.Image = left;
-            _left.Enabled = true;
-            if (processed != null)
+                using var left = new MemoryStream(pair.OriginalFit);
+                using var right = new MemoryStream(pair.ProcessedFit);
+                _preview.SetImages(Decode(left), Decode(right));
+            }
+            else
             {
-                var right = await Task.Run(() => Render(processed));
-                if (IsDisposed || _generation != generation) { right.Dispose(); return; }
-                _right.Image = right;
-                _right.Enabled = true;
+                using var original = page.GetClonedImage();
+                var bitmap = await Task.Run(() => original.RenderToBitmap());
+                if (IsDisposed || _generation != generation) { bitmap.Dispose(); return; }
+                _preview.SetImages(bitmap, null);
             }
             _original.Text = pair == null ? "Original" : pair.UseProcessed ? "Original · aligned" : "Original · aligned   ✓";
             _processed.Text = pair == null ? "Cleanup unavailable" : pair.UseProcessed ? "Processed   ✓" : "Processed";
@@ -274,13 +263,38 @@ internal sealed class ScanReviewOverlay : UserControl
         MovePage(1);
     }
 
-    private static Bitmap Render(ProcessedImage source)
+    private static Bitmap Decode(Stream stream)
     {
-        using var image = source.Render();
-        using var stream = image.SaveToMemoryStream(ImageFileFormat.Bmp);
-        stream.Position = 0;
         using var bitmap = new Bitmap(stream);
         return new Bitmap(bitmap);
+    }
+
+    private async void LoadDetails(PageComparison pair, int generation)
+    {
+        _loadingDetail = true;
+        Bitmap? left = null, right = null;
+        try
+        {
+            using var image = pair.Processed.Clone();
+            await Task.WhenAll(Task.Run(() =>
+            {
+                using var stream = new MemoryStream(pair.AlignedPreview);
+                left = Decode(stream);
+            }), Task.Run(() => { right = image.RenderToBitmap(); }));
+            if (IsDisposed || generation != _generation) return;
+            _preview.SetDetails(left, right);
+            left = right = null;
+        }
+        catch (Exception ex)
+        {
+            // Keep the fit previews usable if the full-size image cannot be decoded.
+            System.Diagnostics.Trace.WriteLine(ex);
+        }
+        finally
+        {
+            left?.Dispose();
+            right?.Dispose();
+        }
     }
 
     private static Label Heading(string text) => new()

@@ -10,9 +10,9 @@ Both versions are retained for the open page only. Undo supports switching. Auto
 
 ## Review and table export
 
-Scroll over either image to zoom both previews around the pointer. Drag to pan both. Fit or a middle click resets the view. Zoom does not change the saved scan.
+Scroll over either image to zoom both previews around the pointer. Drag to pan both. Fit or a middle click resets the view. Both previews are cached at fit size during processing and drawn in the same frame. Zoom loads full-resolution detail for both in the background. Zoom does not change the saved scan.
 
-Both previews share orientation, perspective, flattening and deskew. Choosing Original still uses the unaltered source page. Save ZIP creates numbered PNG files in original/ and processed/ and one Markdown file per page in markdown/. Imported PDF pages are rendered to images. The archive includes both versions regardless of which one you chose for PDF export.
+Both previews share orientation, perspective, flattening and deskew. Choosing Original still uses the unaltered source page. Save PDF exports the chosen versions. Its arrow opens Save as images. Save ZIP creates original.pdf and processed.pdf with all pages in order. Its arrow opens Save ZIP as images for numbered PNG files in original/ and processed/. Both archive formats include one Markdown file per page in markdown/ regardless of which version you chose for PDF export.
 
 Use Expand for wide Markdown tables or Save .md for a per-page file. The local worker uses OpenCV line masks and Tesseract TSV word coordinates. It detects separately underlined headers, including columns with empty bodies, and ruled tables and estimates borderless tables when at least three consecutive rows have consistent column positions. The first row is the header. Check numbers and complex layouts against the scan. Merged cells, uncertain text and multi-column reading order can be incorrect. The [example](table-example.md) was saved from the processed NAPS2 autocrop_table.jpg fixture.
 

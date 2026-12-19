@@ -437,8 +437,7 @@ public abstract class DesktopForm : EtoFormBase
         bool ShowButton(ToolbarButtons button)
         {
             if (EtoPlatform.Current.IsWinForms && PageComparison.HasEnglish &&
-                button is not (ToolbarButtons.Scan or ToolbarButtons.SavePdf or ToolbarButtons.SaveImages
-                    or ToolbarButtons.EmailPdf or ToolbarButtons.Print)) return false;
+                button is not (ToolbarButtons.Scan or ToolbarButtons.SavePdf or ToolbarButtons.Print)) return false;
             if (!ToolbarConfig.IsToolbarButtonShown(button)) return false;
             if (separatorPending && hasButtons)
             {

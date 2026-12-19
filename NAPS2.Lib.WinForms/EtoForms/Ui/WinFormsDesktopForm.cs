@@ -10,6 +10,7 @@ using NAPS2.EtoForms.Notifications;
 using NAPS2.EtoForms.Widgets;
 using NAPS2.EtoForms.WinForms;
 using NAPS2.Scan;
+using NAPS2.Pdf;
 using NAPS2.WinForms;
 using WF = System.Windows.Forms;
 
@@ -171,7 +172,7 @@ public class WinFormsDesktopForm : DesktopForm
     }
 
     private readonly ScanningContext _context;
-    private WF.ToolStripButton? _zip;
+    private WF.ToolStripSplitButton? _zip;
     private bool _savingZip;
 
     private async Task PreparePage(UiImage item)
@@ -184,7 +185,7 @@ public class WinFormsDesktopForm : DesktopForm
         }
     }
 
-    private async void SaveZip(object? sender, EventArgs e)
+    private async void SaveZip(bool images)
     {
         var pages = ImageList.Images;
         if (_savingZip || pages.Count == 0) return;
@@ -196,6 +197,8 @@ public class WinFormsDesktopForm : DesktopForm
         if (dialog.ShowDialog(_form) != WF.DialogResult.OK) return;
         _savingZip = true;
         _zip!.Enabled = false;
+        var originals = new List<ProcessedImage>();
+        var processedPages = new List<ProcessedImage>();
         var temporary = dialog.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -210,13 +213,16 @@ public class WinFormsDesktopForm : DesktopForm
                     if (page.IsDisposed || page.Comparison is not { } pair)
                         throw new IOException($"Could not process page {i+1}. " + page.ProcessingError);
                     if (pair.Text.Error != null) throw new IOException(pair.Text.Error);
-                    using var original = pair.Original.Clone();
-                    using var processed = pair.Processed.Clone();
+                    originals.Add(pair.Original.Clone());
+                    processedPages.Add(pair.Processed.Clone());
                     var name = $"page-{i+1:D4}";
                     await Task.Run(() =>
                     {
-                        WritePng("original", original);
-                        WritePng("processed", processed);
+                        if (images)
+                        {
+                            WritePng("original", originals[i]);
+                            WritePng("processed", processedPages[i]);
+                        }
                         using var writer = new StreamWriter(archive.CreateEntry($"markdown/{name}.md").Open());
                         writer.Write(pair.Text.Markdown);
 
@@ -230,6 +236,23 @@ public class WinFormsDesktopForm : DesktopForm
                         }
                     });
                 }
+                if (!images)
+                {
+                    var exporter = new PdfExporter(_context);
+                    await WritePdf("original.pdf", originals);
+                    await WritePdf("processed.pdf", processedPages);
+
+                    async Task WritePdf(string name, List<ProcessedImage> sources)
+                    {
+                        _zip.Text = name;
+                        using var pdf = new MemoryStream();
+                        if (!await exporter.Export(pdf, sources, ocrParams: Config.DefaultOcrParams()))
+                            throw new IOException($"Could not create {name}");
+                        using var entry = archive.CreateEntry(name, System.IO.Compression.CompressionLevel.NoCompression).Open();
+                        pdf.Position = 0;
+                        await pdf.CopyToAsync(entry);
+                    }
+                }
             }
             File.Move(temporary, dialog.FileName, true);
         }
@@ -239,6 +262,8 @@ public class WinFormsDesktopForm : DesktopForm
         }
         finally
         {
+            foreach (var image in originals) image.Dispose();
+            foreach (var image in processedPages) image.Dispose();
             try { File.Delete(temporary); } catch (IOException) { }
             _savingZip = false;
             _zip.Text = "Save ZIP";
@@ -369,17 +394,43 @@ public class WinFormsDesktopForm : DesktopForm
         base.CreateToolbarsAndMenus();
         if (PageComparison.HasEnglish)
         {
-            _zip = new WF.ToolStripButton
+            _zip = new WF.ToolStripSplitButton
             {
                 Text = "Save ZIP", Enabled = ImageList.Images.Count > 0,
                 TextImageRelation = WF.TextImageRelation.ImageAboveText
             };
-            _zip.Click += SaveZip;
-            EtoPlatform.Current.AttachDpiDependency(this,
-                scale => _zip.Image = _iconProvider.GetIcon("folder_picture", IconScenario.Toolbar, scale).ToSD());
+            _zip.ButtonClick += (_, _) => SaveZip(false);
+            var imageZip = new WF.ToolStripMenuItem("Save ZIP as images");
+            imageZip.Click += (_, _) => SaveZip(true);
+            _zip.DropDownItems.Add(imageZip);
+            EtoPlatform.Current.AttachDpiDependency(this, scale =>
+            {
+                _zip.DropDownButtonWidth = (int) (scale * 15);
+                _zip.Image?.Dispose();
+                _zip.Image = ZipIcon((int) (32 * scale));
+                imageZip.Image = _iconProvider.GetIcon("pictures", IconScenario.Menu, scale).ToSD();
+            });
             _mainToolStrip.Items.Insert(Math.Min(3, _mainToolStrip.Items.Count), _zip);
         }
         _mainToolStrip.ResumeLayout();
+    }
+
+    private static Bitmap ZipIcon(int size)
+    {
+        var icon = new Bitmap(size, size);
+        using var g = Graphics.FromImage(icon);
+        g.ScaleTransform(size / 32f, size / 32f);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.FillPolygon(Brushes.WhiteSmoke, new Point[] { new(4, 1), new(23, 1), new(29, 7), new(29, 30), new(4, 30) });
+        g.FillPolygon(Brushes.Silver, new Point[] { new(23, 1), new(23, 7), new(29, 7) });
+        for (int i = 0; i < 6; i++)
+            g.FillRectangle(Brushes.SlateGray, 13 + i % 2 * 3, 1 + i * 2, 4, 2);
+        g.DrawRectangle(Pens.DarkSlateGray, 14, 13, 5, 4);
+        g.FillRectangle(Brushes.RoyalBlue, 4, 19, 25, 11);
+        using var font = new Font("Segoe UI", 9, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString("ZIP", font, Brushes.White, new RectangleF(4, 18, 25, 12), format);
+        return icon;
     }
 
     protected override void RecreateToolbarsAndMenus()
@@ -573,7 +624,16 @@ public class WinFormsDesktopForm : DesktopForm
         EtoPlatform.Current.AttachDpiDependency(this, scale => item.DropDownButtonWidth = (int) (scale * 15));
         ApplyCommand(item, command);
         _mainToolStrip.Items.Add(item);
-        menu.Handle(subItems => SetUpMenu(item, subItems));
+        if (PageComparison.HasEnglish && menuType == DesktopToolbarMenuType.SavePdf)
+        {
+            item.Text = "Save PDF";
+            var images = new WF.ToolStripMenuItem("Save as images");
+            images.Click += (_, _) => Commands.SaveAllImages.Execute();
+            EtoPlatform.Current.AttachIconDependency(this,
+                scale => images.Image = _iconProvider.GetIcon("pictures", IconScenario.Menu, scale).ToSD());
+            item.DropDownItems.Add(images);
+        }
+        else menu.Handle(subItems => SetUpMenu(item, subItems));
         _menuButtons[menuType] = item;
     }
 
