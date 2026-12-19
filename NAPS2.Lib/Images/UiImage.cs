@@ -16,6 +16,11 @@ public class UiImage : IDisposable
     private CancellationTokenSource? _staleThumbnailCts;
     private bool _saved;
 
+    public bool KeepOriginal { get; set; }
+    public Task? Processing { get; set; }
+    public bool IsProcessing => Processing is { IsCompleted: false };
+    public string? OriginalText { get; set; }
+    public string? ProcessingError { get; set; }
     public PageComparison? Comparison { get; set; }
 
     public UiImage(ProcessedImage image, bool useThumbnail = true)

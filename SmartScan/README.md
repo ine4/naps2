@@ -1,10 +1,12 @@
 # Scan review for NAPS2 on Windows x64
 
-Create a scanner profile in NAPS2 and use the normal Scan button. After acquisition the desktop shows one comparison per page. Click either page or its button. Close the review to keep the current version (initially the original). Double-click its thumbnail to compare again. Right-click an imported page and choose **Compare original and processed** to use the same processing manually.
+Choose **Pre-process** below Bit depth. On applies cleanup by default. Off keeps the original. Either setting runs local OCR. The choice persists between sessions.
 
-The right panel reads the processed page in English. Select text and click Copy selection, double-click a word, or use Copy text. PDF export still uses the normal NAPS2 OCR settings and selected image. New installations default to English OCR. Existing PDF settings remain in effect.
+Click **Scan** and pages appear immediately in the desktop. A rotating ring shows the page number while queued or working. An amber exclamation indicates that processing failed and the original was kept. Output commands wait for processing to finish.
 
-Both versions are retained for the open page only. Export writes the chosen version. Undo supports switching. Auto-save runs after review and still honors clear-after-save. External edits and later manual transforms are not part of the two initial snapshots. The separate Batch Scan window and console keep upstream behavior.
+Double-click a thumbnail for an in-window comparison. With cleanup off, opening review generates an optional processed preview. Click a page to use that version and advance. Previous and Next browse without changing the choice. Click the dark background or press Escape to exit. Select text and click Copy selection, double-click a word, or use Copy text. PDF export uses the chosen image with OCR enabled.
+
+Both versions are retained for the open page only. Undo supports switching. Auto-save profiles process before saving and still honor clear-after-save. Manual edits are separate from the two snapshots. The main desktop skips automatic cropping. The separate Batch Scan window and console retain their own profile controls.
 
 ## Build from the repository root
 
@@ -34,4 +36,4 @@ $env:NAPS2_TEST_SCENARIO_KEEP_OPEN = '1'
 ./NAPS2.App.WinForms/bin/Debug/net11.0-windows/win-x64/NAPS2.exe
 ```
 
-Use a fresh shell for normal launches. The debug scenario feeds a repository scan through NAPS2's simulated WIA driver. Verify the cropped page, OCR panel, both choices, thumbnail updates, and reopening the comparison.
+Use a fresh shell for normal launches. The debug scenario feeds two repository scans through NAPS2's simulated WIA driver. Verify full-page thumbnails, numbered progress rings, both choices, next-page navigation, background dismissal and OCR with cleanup on and off.

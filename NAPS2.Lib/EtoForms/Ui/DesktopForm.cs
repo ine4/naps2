@@ -156,7 +156,10 @@ public abstract class DesktopForm : EtoFormBase
 
     public PreviewPane PreviewPane => _previewPane;
 
-    private bool HandleKeyDown(Keys keys) => _previewPane.HandleKeyDown(keys) || _keyboardShortcuts.Perform(keys);
+    protected virtual bool ReviewOpen => false;
+
+    private bool HandleKeyDown(Keys keys) =>
+        !ReviewOpen && (_previewPane.HandleKeyDown(keys) || _keyboardShortcuts.Perform(keys));
 
     protected bool SidebarHidden => Config.Get(c => c.HideSidebar);
 
@@ -433,6 +436,9 @@ public abstract class DesktopForm : EtoFormBase
 
         bool ShowButton(ToolbarButtons button)
         {
+            if (EtoPlatform.Current.IsWinForms && PageComparison.HasEnglish &&
+                button is not (ToolbarButtons.Scan or ToolbarButtons.SavePdf or ToolbarButtons.SaveImages
+                    or ToolbarButtons.EmailPdf or ToolbarButtons.Print)) return false;
             if (!ToolbarConfig.IsToolbarButtonShown(button)) return false;
             if (separatorPending && hasButtons)
             {
@@ -642,12 +648,12 @@ public abstract class DesktopForm : EtoFormBase
     {
     }
 
-    public Func<ProcessedImage, PageComparison?>? ReviewScan { get; protected set; }
+    public Func<ProcessedImage, PageComparison?>? PrepareAutoSave { get; protected set; }
     protected Action<UiImage>? ReviewExisting { get; set; }
 
     private void ListViewItemClicked(object? sender, EventArgs e)
     {
-        if (ReviewExisting != null && ImageList.Selection.FirstOrDefault() is { Comparison: not null } page)
+        if (ReviewExisting != null && ImageList.Selection.FirstOrDefault() is { } page)
             ReviewExisting(page);
         else
             _desktopSubFormController.ShowPreview();

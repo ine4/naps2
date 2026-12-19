@@ -21,9 +21,9 @@ class ProcessingTests(unittest.TestCase):
         canvas = np.full((900, 900, 3), 60, np.uint8)
         cv.fillConvexPoly(canvas, np.int32([[100, 90], [790, 130], [830, 820], [65, 830]]), (240, 240, 240))
         result = perspective(canvas)
-        self.assertTrue(720 < result.shape[0] < 760)
-        self.assertTrue(750 < result.shape[1] < 780)
-        self.assertGreater(result.mean(), 230)
+        self.assertEqual(result.shape, canvas.shape)
+        self.assertFalse(np.array_equal(result, canvas))
+        self.assertGreater(np.count_nonzero(result[:, :, 0] < 100), 100000)
 
     def test_book_gate(self):
         page = np.full((980, 900, 3), 245, np.uint8)

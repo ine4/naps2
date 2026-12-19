@@ -53,28 +53,39 @@ public class WinFormsDesktopForm : DesktopForm
     {
         _form = this.ToNative();
         _form.FormClosing += OnFormClosing;
-        if (File.Exists(Path.Combine(PageComparison.Root, "process.py")))
+        if (PageComparison.HasEnglish)
         {
-            ReviewScan = source =>
+            PrepareAutoSave = source =>
             {
-                using var dialog = new ScanReviewForm(context, source, null);
-                dialog.ShowDialog(_form);
-                return dialog.Comparison;
-            };
-            ReviewExisting = page =>
-            {
-                using var source = page.GetClonedImage();
-                var current = page.Comparison?.UseProcessed ?? false;
-                using var dialog = new ScanReviewForm(context, source, page.Comparison);
-                var result = dialog.ShowDialog(_form);
-                page.Comparison = dialog.Comparison;
-                if (result == WF.DialogResult.OK && page.Comparison is { } pair && current != pair.UseProcessed)
+                try
                 {
-                    var change = new VersionChange(page, pair, current, source.TransformState, source.Metadata);
-                    ImageList.PushUndoElement(change);
-                    change.ApplyRedo();
+                    var result = PageComparison.Create(context, source);
+                    result.UseProcessed = true;
+                    return result;
+                }
+                catch (Exception)
+                {
+                    // Keep the acquired page available even if cleanup fails.
+                    return null;
                 }
             };
+            ReviewExisting = page => OpenReview(context, page);
+            imageList.ImagesUpdated += (_, _) => Invoker.Current.InvokeDispatch(() =>
+            {
+                if (_form.IsDisposed) return;
+                foreach (var page in imageList.Images)
+                {
+                    if (page.Comparison == null && page.Processing == null && !page.IsDisposed)
+                        QueuePage(context, page, !config.Get(c => c.SkipScanCleanup), true);
+                }
+            });
+            NativeListView.DrawItem += DrawProgress;
+            _animation.Tick += (_, _) =>
+            {
+                if (!ImageList.Images.Any(p => p.IsProcessing)) _animation.Stop();
+                NativeListView.Invalidate();
+            };
+            _form.Disposed += (_, _) => _animation.Dispose();
         }
 
         // TODO: Remove this if https://github.com/picoe/Eto/issues/2601 is fixed
@@ -82,6 +93,112 @@ public class WinFormsDesktopForm : DesktopForm
 
         Load += (_, _) => colorScheme.ColorSchemeChanged += ColorSchemeChanged;
         UnLoad += (_, _) => colorScheme.ColorSchemeChanged -= ColorSchemeChanged;
+    }
+
+    private readonly WF.Timer _animation = new() { Interval = 75 };
+    private readonly System.Threading.SemaphoreSlim _workers = new(2);
+    private ScanReviewOverlay? _review;
+    protected override bool ReviewOpen => _review != null;
+
+    private void QueuePage(ScanningContext context, UiImage page, bool cleanup, bool apply)
+    {
+        page.Processing = ProcessPage();
+        _animation.Start();
+        Commands.UpdateState();
+
+        async Task ProcessPage()
+        {
+            using var source = page.GetClonedImage();
+            await _workers.WaitAsync();
+            try
+            {
+                if (page.IsDisposed) return;
+                if (!cleanup)
+                {
+                    page.OriginalText = await Task.Run(() => PageComparison.ReadOriginal(source));
+                    return;
+                }
+                var pair = await Task.Run(() => PageComparison.Create(context, source));
+                if (page.IsDisposed || _form.IsDisposed)
+                {
+                    pair.Dispose();
+                    return;
+                }
+                page.Comparison = pair;
+                using var current = page.GetClonedImage();
+                if (apply && !page.KeepOriginal && current.Equals(source))
+                {
+                    pair.UseProcessed = true;
+                    page.ReplaceInternalImage(pair.Processed.Clone());
+                }
+            }
+            catch (Exception ex)
+            {
+                page.ProcessingError = ex.Message;
+                if (page.OriginalText == null && !page.IsDisposed)
+                {
+                    try { page.OriginalText = await Task.Run(() => PageComparison.ReadOriginal(source)); }
+                    catch (Exception error) { page.OriginalText = error.Message; }
+                }
+            }
+            finally
+            {
+                _workers.Release();
+                if (!_form.IsDisposed) _form.BeginInvoke(() =>
+                {
+                    Commands.UpdateState();
+                    NativeListView.Invalidate();
+                });
+            }
+        }
+    }
+
+    private void DrawProgress(object? sender, WF.DrawListViewItemEventArgs e)
+    {
+        if (e.Item.Tag is not UiImage page || (!page.IsProcessing && page.ProcessingError == null)) return;
+        int size = (int)(38 * NativeListView.DeviceDpi / 96f);
+        var rect = new Rectangle(e.Bounds.Right - size - 8, e.Bounds.Top + 8, size, size);
+        var g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var brush = new SolidBrush(Color.FromArgb(28, 39, 53));
+        g.FillEllipse(brush, rect);
+        using var pen = new Pen(page.IsProcessing ? Color.DeepSkyBlue : Color.Orange, size / 12f);
+        g.DrawArc(pen, rect, (Environment.TickCount64 / 3) % 360, page.IsProcessing ? 270 : 360);
+        WF.TextRenderer.DrawText(g, page.IsProcessing ? (e.ItemIndex + 1).ToString() : "!",
+            NativeListView.Font, rect, Color.White, WF.TextFormatFlags.HorizontalCenter | WF.TextFormatFlags.VerticalCenter);
+    }
+
+    private void OpenReview(ScanningContext context, UiImage page)
+    {
+        if (_review != null) return;
+        _review = new ScanReviewOverlay(ImageList, async item =>
+        {
+            if (item.Processing != null) await item.Processing;
+            if (!item.IsDisposed && item.Comparison == null && item.ProcessingError == null)
+            {
+                QueuePage(context, item, true, false);
+                await item.Processing!;
+            }
+        }, (item, processed) =>
+        {
+            if (item.Comparison is not { } pair)
+            {
+                item.KeepOriginal = !processed;
+                return;
+            }
+            if (pair.UseProcessed == processed) return;
+            using var source = item.GetClonedImage();
+            var change = new VersionChange(item, pair, pair.UseProcessed, source.TransformState, source.Metadata);
+            ImageList.PushUndoElement(change);
+            change.ApplyRedo();
+            Commands.UpdateState();
+        });
+        _review.Disposed += (_, _) =>
+        {
+            _review = null;
+            if (!_form.IsDisposed) NativeListView.Focus();
+        };
+        _review.Open(_form, _container, page);
     }
 
     private sealed class VersionChange(UiImage page, PageComparison pair, bool before,
@@ -205,7 +322,8 @@ public class WinFormsDesktopForm : DesktopForm
         EtoPlatform.Current.AttachDpiDependency(this,
             scale => _profilesToolStrip.ImageScalingSize = new Size((int) (16 * scale), (int) (16 * scale)));
 
-        var contextMenu = (WF.ContextMenuStrip) C.ContextMenu(this, GetToolbarContextMenuProvider()).ControlObject;
+        var contextMenu = PageComparison.HasEnglish ? null :
+            (WF.ContextMenuStrip) C.ContextMenu(this, GetToolbarContextMenuProvider()).ControlObject;
         _mainToolStrip.ContextMenuStrip = contextMenu;
         _profilesToolStrip.ContextMenuStrip = contextMenu;
         foreach (var panel in _container.Controls.OfType<WF.ToolStripPanel>())

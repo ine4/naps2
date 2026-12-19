@@ -403,6 +403,13 @@ public class DesktopCommands : IDisposable
                 string.Format(UiStrings.SelectedCount, selection.Count);
         }
 
+        if (images.Any(page => page.IsProcessing))
+        {
+            SavePdf.Enabled = SaveImages.Enabled = EmailPdf.Enabled = Print.Enabled = false;
+            SaveAllPdf.Enabled = SaveAllImages.Enabled = SaveAll.Enabled = EmailAll.Enabled = false;
+            SaveSelectedPdf.Enabled = SaveSelectedImages.Enabled = SaveSelected.Enabled = EmailSelected.Enabled = false;
+        }
+
         // Other
         SelectAll.Enabled = images.Any();
         Undo.Enabled = _imageList.CanUndo;

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using NAPS2.Images.Bitwise;
 using NAPS2.Scan;
 
 namespace NAPS2.Images;
@@ -21,7 +20,7 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
 
     public static bool HasEnglish => File.Exists(Path.Combine(Root, "runtime", "eng.traineddata"));
 
-    public static PageComparison Create(ScanningContext context, ProcessedImage source, IProgress<string> status)
+    public static PageComparison Create(ScanningContext context, ProcessedImage source)
     {
         var folder = Directory.CreateDirectory(Path.Combine(Paths.Temp, Path.GetRandomFileName()));
         string FileInJob(string name) => Path.Combine(folder.FullName, name);
@@ -35,33 +34,13 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
                 input.Save(FileInJob("input.bmp"), ImageFileFormat.Bmp);
             }
             Run(Path.Combine(Root, "runtime", "python.exe"), Path.Combine(Root, "process.py"), folder.FullName);
-            status.Report("Straightening edges and cleaning paper…");
             var image = context.ImageContext.Load(FileInJob("geometry.png"));
             try
             {
                 image.SetResolution(dpiX, dpiY);
                 image = image.PerformTransform(Deskewer.GetDeskewTransform(image));
-                var edges = new EdgeDetectionImageOp();
-                edges.Perform(image);
-                if (edges.Left + edges.Right + edges.Top + edges.Bottom > 0)
-                    image = image.PerformTransform(new CropTransform(edges.Left, edges.Right, edges.Top, edges.Bottom,
-                        image.Width, image.Height));
                 image = image.PerformTransform(new CorrectionTransform(CorrectionMode.Document));
-                var scale = Math.Min(1, 2400d / Math.Max(image.Width, image.Height));
-                using (var textImage = image.Clone().PerformTransform(new ScaleTransform(scale)))
-                    textImage.Save(FileInJob("clean.png"), ImageFileFormat.Png);
-                status.Report("Reading text…");
-                string text;
-                try
-                {
-                    Run(Path.Combine(AppContext.BaseDirectory, "_win64", "tesseract.exe"),
-                        FileInJob("clean.png"), FileInJob("ocr"), "--tessdata-dir", Path.Combine(Root, "runtime"), "-l", "eng");
-                    text = File.ReadAllText(FileInJob("ocr.txt")).Trim();
-                }
-                catch (Exception ex)
-                {
-                    text = "OCR unavailable. " + ex.Message;
-                }
+                var text = ReadText(image);
                 var data = source.PostProcessingData;
                 var processed = context.CreateProcessedImage(image, lossless: true)
                     .WithPostProcessingData(new PostProcessingData
@@ -79,6 +58,36 @@ public sealed class PageComparison(ProcessedImage original, ProcessedImage proce
         {
             try { folder.Delete(true); }
             catch (IOException) { /* NAPS2 also clears the session temp folder at exit. */ }
+        }
+    }
+
+    public static string ReadOriginal(ProcessedImage source)
+    {
+        using var image = source.Render();
+        return ReadText(image);
+    }
+
+    private static string ReadText(IMemoryImage image)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Paths.Temp, Path.GetRandomFileName()));
+        string FileInJob(string name) => Path.Combine(folder.FullName, name);
+        try
+        {
+            var scale = Math.Min(1, 2400d / Math.Max(image.Width, image.Height));
+            using (var textImage = image.Clone().PerformTransform(new ScaleTransform(scale)))
+                textImage.Save(FileInJob("page.png"), ImageFileFormat.Png);
+            Run(Path.Combine(AppContext.BaseDirectory, "_win64", "tesseract.exe"),
+                FileInJob("page.png"), FileInJob("ocr"), "--tessdata-dir", Path.Combine(Root, "runtime"), "-l", "eng");
+            return File.ReadAllText(FileInJob("ocr.txt")).Trim();
+        }
+        catch (Exception ex)
+        {
+            return "OCR unavailable. " + ex.Message;
+        }
+        finally
+        {
+            try { folder.Delete(true); }
+            catch (IOException) { }
         }
     }
 

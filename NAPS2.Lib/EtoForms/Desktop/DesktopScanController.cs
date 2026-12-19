@@ -154,17 +154,22 @@ public class DesktopScanController : IDesktopScanController
         var form = _desktopFormProvider.DesktopForm;
         var parameters = DefaultScanParams();
         var reviews = new System.Collections.Concurrent.ConcurrentQueue<PageComparison?>();
-        if (form.ReviewScan != null)
+        if (form.PrepareAutoSave != null)
         {
+            parameters.SkipProfileCleanup = true;
             parameters.OcrParams = null;
-            parameters.ReviewPage = raw => Invoker.Current.InvokeGet(() =>
+        }
+        if (form.PrepareAutoSave != null && profile.EnableAutoSave && !parameters.NoAutoSave &&
+            !_config.Get(c => c.SkipScanCleanup))
+        {
+            parameters.ReviewPage = raw =>
             {
-                var comparison = form.ReviewScan(raw);
+                var comparison = form.PrepareAutoSave(raw);
                 reviews.Enqueue(comparison);
                 if (comparison is not { UseProcessed: true }) return raw;
                 raw.Dispose();
                 return comparison.Processed.Clone();
-            });
+            };
         }
         var receive = _desktopImagesController.ReceiveScannedImage(page =>
         {

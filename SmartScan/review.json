@@ -1,6 +1,6 @@
 {
   "fakeDevices": [{"driver":"wia","id":"fixture","name":"Review test scanner"}],
-  "fakeScan": {"images":["../NAPS2.Sdk.Tests/Resources/autocrop_doc.jpg"]},
+  "fakeScan": {"images":["../NAPS2.Sdk.Tests/Resources/autocrop_doc.jpg", "../NAPS2.Sdk.Tests/Resources/autocrop_table.jpg"]},
   "steps": [
     {"action":"addProfile","name":"Review test scanner","driver":"wia","device":{"id":"fixture","name":"Review test scanner"}},
     {"action":"command","name":"Scan"}

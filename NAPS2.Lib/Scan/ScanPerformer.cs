@@ -176,7 +176,7 @@ internal class ScanPerformer : IScanPerformer
         }
     }
 
-    // Drain the scanner before opening dialogs, including the modal scan progress window.
+    // Finish acquisition before processing pages for profile auto-save.
     private static async IAsyncEnumerable<ProcessedImage> ReviewAfterAcquisition(
         IAsyncEnumerable<ProcessedImage> source, Func<ProcessedImage, ProcessedImage> review)
     {
@@ -186,7 +186,7 @@ internal class ScanPerformer : IScanPerformer
             await foreach (var page in source) pending.Enqueue(page);
             while (pending.TryPeek(out var page))
             {
-                var chosen = review(page);
+                var chosen = await Task.Run(() => review(page));
                 pending.Dequeue();
                 yield return chosen;
             }
@@ -346,9 +346,9 @@ internal class ScanPerformer : IScanPerformer
             Contrast = scanProfile.Contrast,
             Dpi = scanProfile.Resolution.Dpi,
             Quality = scanProfile.Quality,
-            AutoDeskew = scanParams.ReviewPage == null && scanProfile.AutoDeskew,
-            AutoCrop = scanParams.ReviewPage == null && scanProfile.AutoCrop,
-            CorrectionMode = scanParams.ReviewPage == null && scanProfile.DocumentCorrection ? CorrectionMode.Document : CorrectionMode.None,
+            AutoDeskew = !scanParams.SkipProfileCleanup && scanProfile.AutoDeskew,
+            AutoCrop = !scanParams.SkipProfileCleanup && scanProfile.AutoCrop,
+            CorrectionMode = !scanParams.SkipProfileCleanup && scanProfile.DocumentCorrection ? CorrectionMode.Document : CorrectionMode.None,
             RotateDegrees = scanProfile.RotateDegrees,
             BitDepth = scanProfile.BitDepth.ToBitDepth(),
             DialogParent = dialogParent,

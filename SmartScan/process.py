@@ -49,7 +49,17 @@ def perspective(im):
             continue
         W, H = round(float(max(a, c))), round(float(max(b, d)))
         corners = np.float32([[0, 0], [W-1, 0], [W-1, H-1], [0, H-1]])
-        return cv.warpPerspective(im, cv.getPerspectiveTransform(p, corners), (W, H))
+        # Rectify the page while keeping the entire scanner bed in frame.
+        matrix = cv.getPerspectiveTransform(p, corners)
+        frame = np.float32([[[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]]])
+        mapped = cv.perspectiveTransform(frame, matrix)[0]
+        span = np.ptp(mapped, axis=0)
+        if not cv.isContourConvex(mapped) or min(span) < 1:
+            continue
+        ratio = min((w-1)/span[0], (h-1)/span[1])
+        dx, dy = (np.array([w-1, h-1]) - span * ratio)/2 - mapped.min(axis=0) * ratio
+        fit = np.array([[ratio, 0, dx], [0, ratio, dy], [0, 0, 1]])
+        return cv.warpPerspective(im, fit @ matrix, (w, h), borderValue=(255, 255, 255))
     return im
 
 
